@@ -19,9 +19,13 @@ from .int8_nndescent import make_int8_forest, nn_descent_int8, nn_descent_int8_s
 from .hybrid_forest import make_hybrid_leaf_array
 from .integer_dot import MAX_CODE_BYTES
 from .progressive_build import (
+    TREE_MULTIPLIER,
+    TREE_PROJECTION_MIN_DIMENSION,
     nn_descent_float_progressive,
     progressive_build_applies,
+    project_for_trees,
 )
+from .quantization import sq8_build_codes
 from ._numba_flags import FASTMATH_FLAGS
 
 INT32_MIN = np.iinfo(np.int32).min + 1
@@ -86,6 +90,15 @@ def _use_progressive_build(progressive_build, data, input_dtype):
     return progressive_build_applies(data)
 
 
+def _use_tree_codes(tree_codes, use_progressive, data, input_dtype):
+    """Whether the RP forest decides its split sides on SQ8 codes."""
+    if tree_codes is False or input_dtype != np.float32:
+        return False
+    if data.ndim != 2 or data.shape[0] <= 1 or data.shape[1] > MAX_CODE_BYTES:
+        return False
+    return tree_codes is True or use_progressive
+
+
 # Generates a timestamp for use in logging messages when verbose=True
 def ts():
     return time.ctime(time.time())
@@ -99,8 +112,16 @@ def make_forest(
     random_state,
     input_dtype,
     max_depth=200,
+    codes=None,
+    project_trees=False,
 ):
     """Build a random projection forest with ``n_trees``.
+
+    For float data, ``codes`` (a ``quantization.sq8_build_codes`` result)
+    decides split sides on SQ8 codes (see ``evoc.sq8_trees``), and
+    ``project_trees`` builds ``TREE_MULTIPLIER`` times the trees on a random
+    projection of the data to ``TREE_DIMENSION`` features (see
+    ``progressive_build.project_for_trees``).
 
     Parameters
     ----------
@@ -142,13 +163,21 @@ def make_forest(
             # Leaf-only forest built breadth-first across all trees (parallel
             # within trees, not only across them). knn_graph only needs the
             # leaves. Data is normalised, so splits are angular.
+            seed = int(random_state.randint(0, 2**62, dtype=np.int64))
+            tree_data = data
+            if project_trees:
+                tree_data = project_for_trees(
+                    data, seed ^ 0x5DEECE66D, numba.get_num_threads()
+                )
+                n_trees = int(np.ceil(TREE_MULTIPLIER * n_trees))
             return make_hybrid_leaf_array(
-                data,
+                tree_data,
                 n_trees,
                 leaf_size,
-                int(random_state.randint(0, 2**62, dtype=np.int64)),
+                seed,
                 angular=True,
                 max_depth=max_depth,
+                codes=codes,
             )
     except (RuntimeError, RecursionError, SystemError):
         warn(
@@ -327,6 +356,7 @@ def knn_graph(
     verbose=False,
     use_sorted_updates=True,
     progressive_build=False,
+    tree_codes="auto",
 ):
     """Construct a k-nearest neighbor graph using the NN-Descent algorithm.
 
@@ -394,6 +424,14 @@ def knn_graph(
         does so from 512 features up. It has no effect on int8 or uint8
         data. False gives the plain float build.
 
+    tree_codes : "auto", True or False, default="auto"
+        For float data, decide the RP-tree split sides on the same SQ8 codes
+        (splits are still chosen in float space; see ``evoc.sq8_trees``).
+        "auto" does so whenever the build is progressive, which reuses the
+        codes. With ``tree_codes=False`` and a progressive build allowed
+        (``progressive_build`` not False), data with 1024+ features instead
+        builds 1.5 times the trees on a random 128-dimensional projection.
+
     Returns
     -------
     neighbor_graph : tuple of (array, array)
@@ -428,7 +466,17 @@ def knn_graph(
         raise ValueError(
             f"progressive_build must be 'auto', True or False, got {progressive_build!r}"
         )
+    if tree_codes not in ("auto", True, False):
+        raise ValueError(f"tree_codes must be 'auto', True or False, got {tree_codes!r}")
     use_progressive = _use_progressive_build(progressive_build, data, _input_dtype)
+    use_tree_codes = _use_tree_codes(tree_codes, use_progressive, data, _input_dtype)
+    project_trees = (
+        not use_tree_codes
+        and progressive_build is not False
+        and _input_dtype == np.float32
+        and data.ndim == 2
+        and data.shape[1] >= TREE_PROJECTION_MIN_DIMENSION
+    )
 
     if n_neighbors == 1:
         n_samples = data.shape[0]
@@ -454,6 +502,8 @@ def knn_graph(
     if verbose:
         print(ts(), "Building RP forest with", str(n_trees), "trees")
 
+    # Codes shared by the SQ8 forest and the progressive build
+    codes = sq8_build_codes(data) if use_tree_codes else None
     leaf_array = make_forest(
         data,
         n_neighbors,
@@ -462,6 +512,8 @@ def knn_graph(
         current_random_state,
         _input_dtype,
         max_depth=max_rptree_depth,
+        codes=codes,
+        project_trees=project_trees,
     )
 
     if max_candidates is None:
@@ -488,7 +540,9 @@ def knn_graph(
         use_sorted_updates=use_sorted_updates,
         delta_improv=delta_improv,
         progressive=use_progressive,
+        codes=codes if use_progressive else None,
     )
+    del codes
 
     if np.any(neighbor_graph[0] < 0):
         warn(
