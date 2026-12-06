@@ -76,15 +76,24 @@ def _column_ranges(data):
 
 @numba.njit(parallel=True, cache=True)
 def _column_quantiles(sample, q):
+    """The ``q`` and ``1 - q`` order statistics of each column of ``sample``
+    (by selection on a transposed copy, rather than sorting strided columns)."""
     m, dim = sample.shape
+    columns = np.empty((dim, m), dtype=np.float32)
+    block = 64
+    for b in numba.prange((dim + block - 1) // block):
+        for i in range(m):
+            for j in range(b * block, min(dim, (b + 1) * block)):
+                columns[j, i] = sample[i, j]
     lo = np.empty(dim, dtype=np.float32)
     hi = np.empty(dim, dtype=np.float32)
     k_lo = int(q * (m - 1))
     k_hi = (m - 1) - k_lo
     for j in numba.prange(dim):
-        column = np.sort(sample[:, j].copy())
-        lo[j] = column[k_lo]
+        column = np.partition(columns[j], k_hi)
         hi[j] = column[k_hi]
+        # Everything below k_hi is now in column[:k_hi]
+        lo[j] = np.partition(column[:k_hi], k_lo)[k_lo] if k_lo < k_hi else column[k_lo]
     return lo, hi
 
 

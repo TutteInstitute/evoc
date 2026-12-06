@@ -17,6 +17,11 @@ from .uint8_nndescent import (
 )
 from .int8_nndescent import make_int8_forest, nn_descent_int8, nn_descent_int8_sorted
 from .hybrid_forest import make_hybrid_leaf_array
+from .integer_dot import MAX_CODE_BYTES
+from .progressive_build import (
+    nn_descent_float_progressive,
+    progressive_build_applies,
+)
 from ._numba_flags import FASTMATH_FLAGS
 
 INT32_MIN = np.iinfo(np.int32).min + 1
@@ -68,6 +73,17 @@ def l2_normalize_rows_into(X, out):
         for j in range(X.shape[1]):
             out[i, j] = X[i, j] * scale
     return out
+
+
+def _use_progressive_build(progressive_build, data, input_dtype):
+    """Whether a fresh build of ``data`` runs its early phases on SQ8 codes."""
+    if progressive_build is False or input_dtype != np.float32:
+        return False
+    if data.ndim != 2 or data.shape[0] <= 1 or data.shape[1] > MAX_CODE_BYTES:
+        return False
+    if progressive_build is True:
+        return True
+    return progressive_build_applies(data)
 
 
 # Generates a timestamp for use in logging messages when verbose=True
@@ -172,12 +188,19 @@ def nn_descent(
     use_sorted_updates=True,
     delta_improv=None,
     init_graph=None,
+    progressive=False,
+    codes=None,
 ):
     """Run NN-descent for the input dtype and convert to output distances.
 
     ``init_graph``, if given, is a heap (indices, distances, flags) from
     ``make_heap`` in internal distance units, without self neighbours, to start
     from instead of the RP-forest initialisation. It is updated in place.
+
+    With ``progressive`` a fresh float build from an RP forest (no
+    ``init_graph``) runs its leaf join and early iterations on SQ8 codes (see
+    ``progressive_build``), reusing ``codes`` (a
+    ``quantization.sq8_build_codes`` result) if given. Other builds ignore it.
     """
     if input_dtype == np.uint8:
         if use_sorted_updates:
@@ -238,7 +261,27 @@ def nn_descent(
         # the same output transform as float data.
         neighbor_graph[1][:] = np.maximum(-np.log2(-neighbor_graph[1]), 0.0)
     else:
-        if use_sorted_updates:
+        if (
+            progressive
+            and init_graph is None
+            and leaf_array is not None
+            and leaf_array.ndim == 2
+            and leaf_array.shape[0] > 0
+            and leaf_array.shape[1] > 1
+        ):
+            neighbor_graph = nn_descent_float_progressive(
+                data,
+                n_neighbors,
+                rng_state,
+                effective_max_candidates,
+                n_iters,
+                delta,
+                delta_improv=delta_improv,
+                leaf_array=leaf_array,
+                verbose=verbose,
+                codes=codes,
+            )
+        elif use_sorted_updates:
             neighbor_graph = nn_descent_float_sorted(
                 data,
                 n_neighbors,
@@ -283,6 +326,7 @@ def knn_graph(
     n_jobs=None,
     verbose=False,
     use_sorted_updates=True,
+    progressive_build=False,
 ):
     """Construct a k-nearest neighbor graph using the NN-Descent algorithm.
 
@@ -341,6 +385,15 @@ def knn_graph(
     use_sorted_updates : bool, default=True
         If True, uses a more efficient sorted update strategy in NN-Descent.
 
+    progressive_build : "auto", True or False, default=False
+        For float data, run the RP-tree leaf join and the first NN-Descent
+        iterations on 8-bit scalar-quantized codes with integer dot products,
+        keeping 1.25 times as many neighbours, then re-score every neighbour
+        exactly and finish with float NN-Descent (see
+        ``evoc.progressive_build``). The graph has exact distances. "auto"
+        does so from 512 features up. It has no effect on int8 or uint8
+        data. False gives the plain float build.
+
     Returns
     -------
     neighbor_graph : tuple of (array, array)
@@ -370,6 +423,12 @@ def knn_graph(
             data = l2_normalize_rows_into(data, out)
         _input_dtype = np.float32
         _bit_trees = False
+
+    if progressive_build not in ("auto", True, False):
+        raise ValueError(
+            f"progressive_build must be 'auto', True or False, got {progressive_build!r}"
+        )
+    use_progressive = _use_progressive_build(progressive_build, data, _input_dtype)
 
     if n_neighbors == 1:
         n_samples = data.shape[0]
@@ -428,6 +487,7 @@ def knn_graph(
         verbose=verbose,
         use_sorted_updates=use_sorted_updates,
         delta_improv=delta_improv,
+        progressive=use_progressive,
     )
 
     if np.any(neighbor_graph[0] < 0):
