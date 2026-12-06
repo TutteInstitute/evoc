@@ -5,6 +5,8 @@
 | `predict_update_bench.py` | `SearchIndex` search, `predict`, `update` and moving-window refits |
 | `fit_stage_bench.py` | time and peak RSS of each stage of an EVoC fit (`knn_graph`, `neighbor_graph_matrix`, `label_propagation_init`, `node_embedding`, `cluster_embedding`), k-NN recall against brute force, and ARI / AMI with the true labels |
 | `layout_quality_eval.py` | a grid of `node_embedding` options (optimizer, gradient cap, repulsion strength, hard negatives, …) scored on clustering quality, seed stability, k-NN preservation and silhouette |
+| `layout_timing.py` | median `node_embedding` time per layout config and thread count (e.g. with and without the lookup table) |
+| `summarize_layout_eval.py` | condensed per-dataset tables from `layout_quality_eval.py --json` output |
 
 All three print markdown tables. Run them from the repository root with EVoC
 installed (`pip install -e .`). `psutil` is optional; `fit_stage_bench.py` uses
@@ -20,6 +22,10 @@ python benchmarks/fit_stage_bench.py --datasets mnist mnist-int8 mnist-uint8 --s
 
 # Layout grid (built-in configs; ones that need options node_embedding lacks are skipped)
 python benchmarks/layout_quality_eval.py --datasets mnist fashion --seeds 3 --json layout.json
+
+# The staged grids behind results/layout_eval.md (a: cap x strength, b: Adam,
+# c: hard negatives, d: retune, epochs: 100 epochs)
+python benchmarks/layout_quality_eval.py --datasets mnist fashion --seeds 3 --stage a b --json ab.json
 
 # A custom grid
 python benchmarks/layout_quality_eval.py --configs '[{"name": "default"}, {"name": "nsr2", "negative_sample_rate": 2.0}]'

@@ -1,0 +1,730 @@
+[
+ {
+  "dataset": "mnist",
+  "n_epochs": 50,
+  "config": "default",
+  "threads": 12,
+  "seconds": 0.355874253436923
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 50,
+  "config": "default",
+  "threads": 1,
+  "seconds": 1.0829930398613214
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 50,
+  "config": "momentum-clip-rep8",
+  "threads": 12,
+  "seconds": 0.32015487365424633
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 50,
+  "config": "momentum-clip-rep8",
+  "threads": 1,
+  "seconds": 1.1577107533812523
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 50,
+  "config": "momentum-tanh-rep1",
+  "threads": 12,
+  "seconds": 0.4011484179645777
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 50,
+  "config": "momentum-tanh-rep1",
+  "threads": 1,
+  "seconds": 1.653677498921752
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 50,
+  "config": "momentum-tanh-rep1-lut",
+  "threads": 12,
+  "seconds": 0.3740510828793049
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 50,
+  "config": "momentum-tanh-rep1-lut",
+  "threads": 1,
+  "seconds": 1.4122292511165142
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 50,
+  "config": "momentum-tanh-rep8",
+  "threads": 12,
+  "seconds": 0.3667571656405926
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 50,
+  "config": "momentum-tanh-rep8",
+  "threads": 1,
+  "seconds": 1.4734099600464106
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 50,
+  "config": "momentum-tanh-rep8-lut",
+  "threads": 12,
+  "seconds": 0.32849570736289024
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 50,
+  "config": "momentum-tanh-rep8-lut",
+  "threads": 1,
+  "seconds": 1.3534102085977793
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 50,
+  "config": "adam-clip-rep1",
+  "threads": 12,
+  "seconds": 0.1297284159809351
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 50,
+  "config": "adam-clip-rep1",
+  "threads": 1,
+  "seconds": 0.7463838364928961
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 50,
+  "config": "adam-tanh-rep1",
+  "threads": 12,
+  "seconds": 0.1921006254851818
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 50,
+  "config": "adam-tanh-rep1",
+  "threads": 1,
+  "seconds": 1.1208506263792515
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 50,
+  "config": "adam-tanh-rep1-lut",
+  "threads": 12,
+  "seconds": 0.16150225140154362
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 50,
+  "config": "adam-tanh-rep1-lut",
+  "threads": 1,
+  "seconds": 0.8748146686702967
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 50,
+  "config": "adam-tanh-rep8",
+  "threads": 12,
+  "seconds": 0.17656508460640907
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 50,
+  "config": "adam-tanh-rep8",
+  "threads": 1,
+  "seconds": 0.945039039477706
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 50,
+  "config": "adam-tanh-rep8-lut",
+  "threads": 12,
+  "seconds": 0.1462587919086218
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 50,
+  "config": "adam-tanh-rep8-lut",
+  "threads": 1,
+  "seconds": 0.786787623539567
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 50,
+  "config": "adam-tanh-rep8-hn0.25",
+  "threads": 12,
+  "seconds": 0.2793557085096836
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 50,
+  "config": "adam-tanh-rep8-hn0.25",
+  "threads": 1,
+  "seconds": 1.2444506660103798
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 50,
+  "config": "adam-tanh-rep8-hn0.25-excl",
+  "threads": 12,
+  "seconds": 0.3545061685144901
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 50,
+  "config": "adam-tanh-rep8-hn0.25-excl",
+  "threads": 1,
+  "seconds": 1.4034408312290907
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 200,
+  "config": "default",
+  "threads": 12,
+  "seconds": 1.3161896653473377
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 200,
+  "config": "default",
+  "threads": 1,
+  "seconds": 4.8561595398932695
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 200,
+  "config": "momentum-clip-rep8",
+  "threads": 12,
+  "seconds": 1.2671668734401464
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 200,
+  "config": "momentum-clip-rep8",
+  "threads": 1,
+  "seconds": 4.076216623187065
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 200,
+  "config": "momentum-tanh-rep1",
+  "threads": 12,
+  "seconds": 1.461846375837922
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 200,
+  "config": "momentum-tanh-rep1",
+  "threads": 1,
+  "seconds": 5.640152873471379
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 200,
+  "config": "momentum-tanh-rep1-lut",
+  "threads": 12,
+  "seconds": 1.3992855846881866
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 200,
+  "config": "momentum-tanh-rep1-lut",
+  "threads": 1,
+  "seconds": 5.239822251722217
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 200,
+  "config": "momentum-tanh-rep8",
+  "threads": 12,
+  "seconds": 1.4206617921590805
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 200,
+  "config": "momentum-tanh-rep8",
+  "threads": 1,
+  "seconds": 5.951461875811219
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 200,
+  "config": "momentum-tanh-rep8-lut",
+  "threads": 12,
+  "seconds": 1.7645415849983692
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 200,
+  "config": "momentum-tanh-rep8-lut",
+  "threads": 1,
+  "seconds": 5.620184626430273
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 200,
+  "config": "adam-clip-rep1",
+  "threads": 12,
+  "seconds": 0.5855376645922661
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 200,
+  "config": "adam-clip-rep1",
+  "threads": 1,
+  "seconds": 3.6887627076357603
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 200,
+  "config": "adam-tanh-rep1",
+  "threads": 12,
+  "seconds": 0.7971686664968729
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 200,
+  "config": "adam-tanh-rep1",
+  "threads": 1,
+  "seconds": 5.615493876859546
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 200,
+  "config": "adam-tanh-rep1-lut",
+  "threads": 12,
+  "seconds": 0.791849460452795
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 200,
+  "config": "adam-tanh-rep1-lut",
+  "threads": 1,
+  "seconds": 3.7898618318140507
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 200,
+  "config": "adam-tanh-rep8",
+  "threads": 12,
+  "seconds": 0.6905712932348251
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 200,
+  "config": "adam-tanh-rep8",
+  "threads": 1,
+  "seconds": 4.73368370719254
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 200,
+  "config": "adam-tanh-rep8-lut",
+  "threads": 12,
+  "seconds": 0.7850138321518898
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 200,
+  "config": "adam-tanh-rep8-lut",
+  "threads": 1,
+  "seconds": 3.628171583637595
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 200,
+  "config": "adam-tanh-rep8-hn0.25",
+  "threads": 12,
+  "seconds": 1.7985823769122362
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 200,
+  "config": "adam-tanh-rep8-hn0.25",
+  "threads": 1,
+  "seconds": 5.563013125211
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 200,
+  "config": "adam-tanh-rep8-hn0.25-excl",
+  "threads": 12,
+  "seconds": 1.5117925386875868
+ },
+ {
+  "dataset": "mnist",
+  "n_epochs": 200,
+  "config": "adam-tanh-rep8-hn0.25-excl",
+  "threads": 1,
+  "seconds": 6.724137336015701
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 50,
+  "config": "default",
+  "threads": 12,
+  "seconds": 0.36455450020730495
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 50,
+  "config": "default",
+  "threads": 1,
+  "seconds": 1.5995573345571756
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 50,
+  "config": "momentum-clip-rep8",
+  "threads": 12,
+  "seconds": 0.46076096035540104
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 50,
+  "config": "momentum-clip-rep8",
+  "threads": 1,
+  "seconds": 1.9339287523180246
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 50,
+  "config": "momentum-tanh-rep1",
+  "threads": 12,
+  "seconds": 0.5065418761223555
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 50,
+  "config": "momentum-tanh-rep1",
+  "threads": 1,
+  "seconds": 1.9471656251698732
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 50,
+  "config": "momentum-tanh-rep1-lut",
+  "threads": 12,
+  "seconds": 0.4679228328168392
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 50,
+  "config": "momentum-tanh-rep1-lut",
+  "threads": 1,
+  "seconds": 1.6314989998936653
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 50,
+  "config": "momentum-tanh-rep8",
+  "threads": 12,
+  "seconds": 0.3971978332847357
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 50,
+  "config": "momentum-tanh-rep8",
+  "threads": 1,
+  "seconds": 1.9443994145840406
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 50,
+  "config": "momentum-tanh-rep8-lut",
+  "threads": 12,
+  "seconds": 0.587925374507904
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 50,
+  "config": "momentum-tanh-rep8-lut",
+  "threads": 1,
+  "seconds": 1.6852750815451145
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 50,
+  "config": "adam-clip-rep1",
+  "threads": 12,
+  "seconds": 0.16063854098320007
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 50,
+  "config": "adam-clip-rep1",
+  "threads": 1,
+  "seconds": 0.9547457080334425
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 50,
+  "config": "adam-tanh-rep1",
+  "threads": 12,
+  "seconds": 0.1998745445162058
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 50,
+  "config": "adam-tanh-rep1",
+  "threads": 1,
+  "seconds": 1.1938387919217348
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 50,
+  "config": "adam-tanh-rep1-lut",
+  "threads": 12,
+  "seconds": 0.1731818336993456
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 50,
+  "config": "adam-tanh-rep1-lut",
+  "threads": 1,
+  "seconds": 0.9198766686022282
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 50,
+  "config": "adam-tanh-rep8",
+  "threads": 12,
+  "seconds": 0.19137679040431976
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 50,
+  "config": "adam-tanh-rep8",
+  "threads": 1,
+  "seconds": 1.114663166925311
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 50,
+  "config": "adam-tanh-rep8-lut",
+  "threads": 12,
+  "seconds": 0.40487929061055183
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 50,
+  "config": "adam-tanh-rep8-lut",
+  "threads": 1,
+  "seconds": 1.3110216688364744
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 50,
+  "config": "adam-tanh-rep8-hn0.25",
+  "threads": 12,
+  "seconds": 0.36609166860580444
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 50,
+  "config": "adam-tanh-rep8-hn0.25",
+  "threads": 1,
+  "seconds": 1.5552864577621222
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 50,
+  "config": "adam-tanh-rep8-hn0.25-excl",
+  "threads": 12,
+  "seconds": 0.4003366231918335
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 50,
+  "config": "adam-tanh-rep8-hn0.25-excl",
+  "threads": 1,
+  "seconds": 1.6960820388048887
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 200,
+  "config": "default",
+  "threads": 12,
+  "seconds": 1.7000470012426376
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 200,
+  "config": "default",
+  "threads": 1,
+  "seconds": 6.022708961740136
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 200,
+  "config": "momentum-clip-rep8",
+  "threads": 12,
+  "seconds": 1.6711268350481987
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 200,
+  "config": "momentum-clip-rep8",
+  "threads": 1,
+  "seconds": 5.996716542169452
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 200,
+  "config": "momentum-tanh-rep1",
+  "threads": 12,
+  "seconds": 1.9334549605846405
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 200,
+  "config": "momentum-tanh-rep1",
+  "threads": 1,
+  "seconds": 7.240840416401625
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 200,
+  "config": "momentum-tanh-rep1-lut",
+  "threads": 12,
+  "seconds": 1.550277542322874
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 200,
+  "config": "momentum-tanh-rep1-lut",
+  "threads": 1,
+  "seconds": 6.790541749447584
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 200,
+  "config": "momentum-tanh-rep8",
+  "threads": 12,
+  "seconds": 1.5507741253823042
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 200,
+  "config": "momentum-tanh-rep8",
+  "threads": 1,
+  "seconds": 6.901957374066114
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 200,
+  "config": "momentum-tanh-rep8-lut",
+  "threads": 12,
+  "seconds": 1.5318054594099522
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 200,
+  "config": "momentum-tanh-rep8-lut",
+  "threads": 1,
+  "seconds": 6.654216082766652
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 200,
+  "config": "adam-clip-rep1",
+  "threads": 12,
+  "seconds": 0.814344834536314
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 200,
+  "config": "adam-clip-rep1",
+  "threads": 1,
+  "seconds": 3.2518537491559982
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 200,
+  "config": "adam-tanh-rep1",
+  "threads": 12,
+  "seconds": 0.955102751031518
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 200,
+  "config": "adam-tanh-rep1",
+  "threads": 1,
+  "seconds": 4.292861459776759
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 200,
+  "config": "adam-tanh-rep1-lut",
+  "threads": 12,
+  "seconds": 0.6732747089117765
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 200,
+  "config": "adam-tanh-rep1-lut",
+  "threads": 1,
+  "seconds": 3.4838451240211725
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 200,
+  "config": "adam-tanh-rep8",
+  "threads": 12,
+  "seconds": 0.9138511251658201
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 200,
+  "config": "adam-tanh-rep8",
+  "threads": 1,
+  "seconds": 3.921624753624201
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 200,
+  "config": "adam-tanh-rep8-lut",
+  "threads": 12,
+  "seconds": 0.664518291130662
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 200,
+  "config": "adam-tanh-rep8-lut",
+  "threads": 1,
+  "seconds": 3.5265632923692465
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 200,
+  "config": "adam-tanh-rep8-hn0.25",
+  "threads": 12,
+  "seconds": 1.25376558303833
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 200,
+  "config": "adam-tanh-rep8-hn0.25",
+  "threads": 1,
+  "seconds": 5.2155579179525375
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 200,
+  "config": "adam-tanh-rep8-hn0.25-excl",
+  "threads": 12,
+  "seconds": 1.4222093746066093
+ },
+ {
+  "dataset": "fashion",
+  "n_epochs": 200,
+  "config": "adam-tanh-rep8-hn0.25-excl",
+  "threads": 1,
+  "seconds": 6.182932998985052
+ }
+]

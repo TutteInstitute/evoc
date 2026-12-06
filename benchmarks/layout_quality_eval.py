@@ -15,13 +15,14 @@ on top of the ones ``evoc_clusters`` passes, plus a ``"name"`` and an optional
      {"name": "hardneg", "optimizer": "adam", "negative_selection_range": 0.1,
       "exclude_graph_neighbors": true}]
 
-Planned options (``optimizer``: 'momentum' | 'adam' | 'legacy_hogwild',
+Layout options (``optimizer``: 'momentum' | 'adam' | 'legacy_hogwild',
 ``gradient_cap``: 'clip' | 'tanh', ``repulsion_strength``,
 ``negative_selection_range`` as a fraction of n, ``exclude_graph_neighbors``,
-``use_lookup_table``) are passed only if ``node_embedding``'s signature has
-them; a config that needs an option it doesn't have is skipped and listed.
-So the default grid runs today (baseline plus options that exist already) and
-picks up the new options as they land.
+``use_lookup_table``, ``adam_alpha``, ``init_rescale``, ...) are passed only if
+``node_embedding``'s signature has them; a config that needs an option it
+doesn't have is skipped and listed, so the script also runs against older
+EVoC versions. ``--stage a b ...`` runs the staged grids in ``STAGES`` (see
+benchmarks/results/layout_eval.md) instead of the built-in grid.
 
 Reported per dataset and config (mean ± std over seeds):
 
@@ -83,37 +84,98 @@ from evoc.clustering import cluster_embedding  # noqa: E402
 from evoc.node_embedding import node_embedding  # noqa: E402
 from evoc.numba_kdtree import build_kdtree, parallel_tree_query  # noqa: E402
 
-PLANNED = dict(optimizer="adam", gradient_cap="tanh")
-DEFAULT_CONFIGS = (
-    [
-        {"name": "default"},
-        {"name": "neg-rate-2", "negative_sample_rate": 2.0},
-        {"name": "neg-rate-4", "negative_sample_rate": 4.0},
-        {"name": "epochs-100", "n_epochs": 100},
-        {"name": "legacy-hogwild", "optimizer": "legacy_hogwild"},
-        {"name": "momentum-clip", "optimizer": "momentum", "gradient_cap": "clip"},
-        {"name": "momentum-tanh", "optimizer": "momentum", "gradient_cap": "tanh"},
-        {"name": "adam-clip", "optimizer": "adam", "gradient_cap": "clip"},
+STRENGTHS = (0.5, 1, 2, 4, 8, 16)
+
+
+def _strength_grid(prefix, strengths=STRENGTHS, **options):
+    return [
+        {"name": f"{prefix}-rep{r:g}", **options, "repulsion_strength": float(r)}
+        for r in strengths
     ]
-    + [
-        {"name": f"adam-tanh-rep{r:g}", **PLANNED, "repulsion_strength": float(r)}
-        for r in (1, 2, 4, 8)
-    ]
-    + [
+
+
+# Staged grids (``--stage``). Stages c, d and epochs build on the winners of
+# the earlier stages; the settings below are the ones chosen in
+# benchmarks/results/layout_eval.md.
+STAGES = {
+    # (a) gradient cap x repulsion strength with the momentum optimizer
+    "a": _strength_grid("momentum-clip", optimizer="momentum", gradient_cap="clip")
+    + _strength_grid("momentum-tanh", optimizer="momentum", gradient_cap="tanh"),
+    # (b) Adam x repulsion strength, with each cap
+    "b": _strength_grid("adam-tanh", optimizer="adam", gradient_cap="tanh")
+    + _strength_grid("adam-clip", optimizer="adam", gradient_cap="clip"),
+}
+
+
+def _hard_negative_grid(prefix, **options):
+    return [
         {
-            "name": f"adam-tanh-rep{r:g}-hardneg",
-            **PLANNED,
-            "repulsion_strength": float(r),
-            "negative_selection_range": 0.1,
-            "exclude_graph_neighbors": True,
+            "name": f"{prefix}-hn{label}{'-excl' if exclude else ''}",
+            **options,
+            "negative_selection_range": fraction,
+            "exclude_graph_neighbors": exclude,
         }
-        for r in (1, 2, 4, 8)
+        for label, fraction in (("16", 1 / 16), ("4", 1 / 4))
+        for exclude in (False, True)
+    ]
+
+
+# (c) hard negatives (range n/16 or n/4, with and without excluding graph
+# neighbours) on the best Adam settings of (b) -- tanh cap, strength 1-2 --
+# on a high strength, and on the best momentum setting of (a)
+STAGES["c"] = [
+    config
+    for strength in (1.0, 2.0, 8.0)
+    for config in _hard_negative_grid(
+        f"adam-tanh-rep{strength:g}",
+        optimizer="adam",
+        gradient_cap="tanh",
+        repulsion_strength=strength,
+    )
+] + _hard_negative_grid(
+    "momentum-tanh-rep1", optimizer="momentum", gradient_cap="tanh"
+)
+# (d) a small learning-rate / initial-scale retune around the winners of (a)
+# and (b): momentum + tanh at strength 1 (the best overall) and Adam + tanh at
+# strengths 1 and 2
+MOMENTUM_TANH = dict(optimizer="momentum", gradient_cap="tanh")
+ADAM_TANH = dict(optimizer="adam", gradient_cap="tanh")
+STAGES["d"] = (
+    [
+        {"name": f"momentum-tanh-rep1-alpha{a:g}", **MOMENTUM_TANH, "initial_alpha": a}
+        for a in (0.05, 0.2)
     ]
     + [
-        {"name": "adam-tanh-rep2-lut", **PLANNED, "repulsion_strength": 2.0,
-         "use_lookup_table": True},
+        {"name": f"momentum-tanh-rep{r:g}", **MOMENTUM_TANH, "repulsion_strength": r}
+        for r in (0.75, 1.5)
+    ]
+    + [
+        {"name": f"adam-tanh-rep{r:g}-adam_alpha{a:g}", **ADAM_TANH,
+         "repulsion_strength": r, "adam_alpha": a}
+        for r in (1.0, 2.0)
+        for a in (0.5, 2.0)
+    ]
+    + [
+        {"name": f"adam-tanh-rep{r:g}-init{f:g}", **ADAM_TANH, "repulsion_strength": r,
+         "init_rescale": "isotropic", "init_scale_factor": f}
+        for r in (1.0, 2.0)
+        for f in (0.5, 1.0, 2.0)
     ]
 )
+# n_epochs = 100 for the top configs
+STAGES["epochs"] = [
+    {"name": "default-e100", "n_epochs": 100},
+    {"name": "momentum-clip-rep2-e100", "repulsion_strength": 2.0, "n_epochs": 100},
+    {"name": "momentum-tanh-rep1-e100", **MOMENTUM_TANH, "n_epochs": 100},
+    {"name": "adam-tanh-rep1-e100", **ADAM_TANH, "n_epochs": 100},
+    {"name": "adam-tanh-rep2-e100", **ADAM_TANH, "repulsion_strength": 2.0,
+     "n_epochs": 100},
+    {"name": "adam-tanh-rep8-e100", **ADAM_TANH, "repulsion_strength": 8.0,
+     "n_epochs": 100},
+    {"name": "adam-tanh-rep2-adam_alpha2-e100", **ADAM_TANH, "repulsion_strength": 2.0,
+     "adam_alpha": 2.0, "n_epochs": 100},
+]
+DEFAULT_CONFIGS = [{"name": "default"}] + STAGES["a"] + STAGES["b"]
 RESERVED = ("name", "cluster")
 
 
@@ -395,12 +457,34 @@ def main():
         "list of dicts (default: the built-in grid)",
     )
     parser.add_argument("--names", nargs="*", default=None, help="only these configs")
+    parser.add_argument(
+        "--node-embedding-dim",
+        type=int,
+        default=None,
+        help="embedding dimension (default: evoc_clusters' rule, 4 for n_neighbors=15)",
+    )
+    parser.add_argument(
+        "--stage",
+        nargs="*",
+        default=None,
+        choices=sorted(STAGES),
+        help="run these staged grids (plus 'default') instead of the built-in grid",
+    )
     args = parser.parse_args()
     if args.n_threads:
         numba.set_num_threads(args.n_threads)
     params = evoc_defaults()
+    if args.node_embedding_dim:
+        params["node_embedding_dim"] = args.node_embedding_dim
 
-    configs = load_configs(args.configs)
+    if args.stage:
+        configs = [{"name": "default"}] + [
+            c for stage in args.stage for c in copy.deepcopy(STAGES[stage])
+        ]
+        if args.configs:
+            configs += load_configs(args.configs)
+    else:
+        configs = load_configs(args.configs)
     if args.names:
         configs = [c for c in configs if c["name"] in args.names]
     configs, skipped = split_configs(configs)
