@@ -1,0 +1,7137 @@
+{
+ "meta": {
+  "script": "layout_quality_eval.py",
+  "argv": [
+   "--datasets",
+   "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "--seeds",
+   "3",
+   "--stage",
+   "fine",
+   "fine-epochs",
+   "--json",
+   "benchmarks/results/layout_eval_json/fine_tms_droplet.json"
+  ],
+  "args": {
+   "datasets": [
+    "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy"
+   ],
+   "seeds": 3,
+   "order": "shuffled",
+   "n_threads": null,
+   "max_rows": null,
+   "data_dir": "~/.cache/evoc_bench",
+   "json": "benchmarks/results/layout_eval_json/fine_tms_droplet.json",
+   "no_warmup": false,
+   "configs": null,
+   "names": null,
+   "node_embedding_dim": null,
+   "stage": [
+    "fine",
+    "fine-epochs"
+   ]
+  },
+  "git": "5c348f1",
+  "time": "2026-12-06T18:52:57",
+  "platform": "macOS-26.5-arm64-arm-64bit",
+  "python": "3.12.13",
+  "numpy": "2.5.5",
+  "numba": "0.68.1",
+  "numba_threads": 12,
+  "cpu_count": 12
+ },
+ "params": {
+  "noise_level": 0.5,
+  "base_min_cluster_size": 5,
+  "base_n_clusters": null,
+  "approx_n_clusters": null,
+  "n_neighbors": 15,
+  "min_samples": 5,
+  "n_epochs": 50,
+  "node_embedding_init": "label_prop",
+  "symmetrize_graph": true,
+  "return_duplicates": false,
+  "node_embedding_dim": null,
+  "neighbor_scale": 1.0,
+  "random_state": null,
+  "reproducible_flag": true,
+  "min_similarity_threshold": 0.2,
+  "max_layers": 10,
+  "n_label_prop_iter": 20,
+  "prediction_data": false,
+  "node_embedding_kwds": null
+ },
+ "configs": [
+  {
+   "name": "default"
+  },
+  {
+   "name": "momentum-clip-rep2",
+   "optimizer": "momentum",
+   "gradient_cap": "clip",
+   "repulsion_strength": 2.0
+  },
+  {
+   "name": "momentum-clip-rep4",
+   "optimizer": "momentum",
+   "gradient_cap": "clip",
+   "repulsion_strength": 4.0
+  },
+  {
+   "name": "momentum-clip-rep8",
+   "optimizer": "momentum",
+   "gradient_cap": "clip",
+   "repulsion_strength": 8.0
+  },
+  {
+   "name": "momentum-tanh-rep0.5",
+   "optimizer": "momentum",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 0.5
+  },
+  {
+   "name": "momentum-tanh-rep1",
+   "optimizer": "momentum",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 1.0
+  },
+  {
+   "name": "momentum-tanh-rep2",
+   "optimizer": "momentum",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 2.0
+  },
+  {
+   "name": "momentum-tanh-rep4",
+   "optimizer": "momentum",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 4.0
+  },
+  {
+   "name": "momentum-tanh-rep8",
+   "optimizer": "momentum",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 8.0
+  },
+  {
+   "name": "momentum-tanh-rep16",
+   "optimizer": "momentum",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 16.0
+  },
+  {
+   "name": "adam-tanh-rep0.5",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 0.5
+  },
+  {
+   "name": "adam-tanh-rep1",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 1.0
+  },
+  {
+   "name": "adam-tanh-rep2",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 2.0
+  },
+  {
+   "name": "adam-tanh-rep4",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 4.0
+  },
+  {
+   "name": "adam-tanh-rep8",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 8.0
+  },
+  {
+   "name": "adam-tanh-rep16",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 16.0
+  },
+  {
+   "name": "adam-tanh-rep1-adam_alpha2",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 1.0,
+   "adam_alpha": 2.0
+  },
+  {
+   "name": "adam-tanh-rep2-adam_alpha2",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 2.0,
+   "adam_alpha": 2.0
+  },
+  {
+   "name": "adam-tanh-rep4-adam_alpha2",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 4.0,
+   "adam_alpha": 2.0
+  },
+  {
+   "name": "adam-tanh-rep8-adam_alpha2",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 8.0,
+   "adam_alpha": 2.0
+  },
+  {
+   "name": "adam-tanh-rep1-adam_alpha2-hn16",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 1.0,
+   "adam_alpha": 2.0,
+   "negative_selection_range": 0.0625,
+   "exclude_graph_neighbors": false
+  },
+  {
+   "name": "adam-tanh-rep1-adam_alpha2-hn16-excl",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 1.0,
+   "adam_alpha": 2.0,
+   "negative_selection_range": 0.0625,
+   "exclude_graph_neighbors": true
+  },
+  {
+   "name": "adam-tanh-rep1-adam_alpha2-hn4",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 1.0,
+   "adam_alpha": 2.0,
+   "negative_selection_range": 0.25,
+   "exclude_graph_neighbors": false
+  },
+  {
+   "name": "adam-tanh-rep1-adam_alpha2-hn4-excl",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 1.0,
+   "adam_alpha": 2.0,
+   "negative_selection_range": 0.25,
+   "exclude_graph_neighbors": true
+  },
+  {
+   "name": "adam-tanh-rep4-adam_alpha2-hn16",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 4.0,
+   "adam_alpha": 2.0,
+   "negative_selection_range": 0.0625,
+   "exclude_graph_neighbors": false
+  },
+  {
+   "name": "adam-tanh-rep4-adam_alpha2-hn16-excl",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 4.0,
+   "adam_alpha": 2.0,
+   "negative_selection_range": 0.0625,
+   "exclude_graph_neighbors": true
+  },
+  {
+   "name": "adam-tanh-rep4-adam_alpha2-hn4",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 4.0,
+   "adam_alpha": 2.0,
+   "negative_selection_range": 0.25,
+   "exclude_graph_neighbors": false
+  },
+  {
+   "name": "adam-tanh-rep4-adam_alpha2-hn4-excl",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 4.0,
+   "adam_alpha": 2.0,
+   "negative_selection_range": 0.25,
+   "exclude_graph_neighbors": true
+  },
+  {
+   "name": "momentum-tanh-rep1-hn16",
+   "optimizer": "momentum",
+   "gradient_cap": "tanh",
+   "negative_selection_range": 0.0625,
+   "exclude_graph_neighbors": false
+  },
+  {
+   "name": "momentum-tanh-rep1-hn4",
+   "optimizer": "momentum",
+   "gradient_cap": "tanh",
+   "negative_selection_range": 0.25,
+   "exclude_graph_neighbors": false
+  },
+  {
+   "name": "default-e100",
+   "n_epochs": 100
+  },
+  {
+   "name": "momentum-tanh-rep1-e100",
+   "optimizer": "momentum",
+   "gradient_cap": "tanh",
+   "n_epochs": 100
+  },
+  {
+   "name": "adam-tanh-rep2-adam_alpha2-e100",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 2.0,
+   "adam_alpha": 2.0,
+   "n_epochs": 100
+  },
+  {
+   "name": "adam-tanh-rep8-adam_alpha2-e100",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 8.0,
+   "adam_alpha": 2.0,
+   "n_epochs": 100
+  },
+  {
+   "name": "default-e200",
+   "n_epochs": 200
+  },
+  {
+   "name": "momentum-clip-rep4-e100",
+   "repulsion_strength": 4.0,
+   "n_epochs": 100
+  },
+  {
+   "name": "momentum-tanh-rep2-e100",
+   "optimizer": "momentum",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 2.0,
+   "n_epochs": 100
+  },
+  {
+   "name": "adam-tanh-rep2-e100",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 2.0,
+   "n_epochs": 100
+  },
+  {
+   "name": "adam-tanh-rep1-adam_alpha2-e100",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 1.0,
+   "adam_alpha": 2.0,
+   "n_epochs": 100
+  },
+  {
+   "name": "adam-tanh-rep4-adam_alpha2-e100",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 4.0,
+   "adam_alpha": 2.0,
+   "n_epochs": 100
+  },
+  {
+   "name": "adam-tanh-rep2-adam_alpha2-e200",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 2.0,
+   "adam_alpha": 2.0,
+   "n_epochs": 200
+  },
+  {
+   "name": "adam-tanh-rep4-adam_alpha2-e200",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 4.0,
+   "adam_alpha": 2.0,
+   "n_epochs": 200
+  },
+  {
+   "name": "momentum-tanh-rep8-e100",
+   "optimizer": "momentum",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 8.0,
+   "n_epochs": 100
+  },
+  {
+   "name": "adam-tanh-rep8-adam_alpha2-e200",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 8.0,
+   "adam_alpha": 2.0,
+   "n_epochs": 200
+  },
+  {
+   "name": "adam-tanh-rep2-adam_alpha2-hn4-e100",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 2.0,
+   "adam_alpha": 2.0,
+   "negative_selection_range": 0.25,
+   "n_epochs": 100
+  }
+ ],
+ "skipped": [],
+ "runs": [
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "default",
+   "params": {},
+   "layout_time": 1.2246707491576672,
+   "cluster_time": 3.1058984585106373,
+   "n_layers": 7,
+   "layer_clusters": [
+    4279,
+    676,
+    288,
+    133,
+    61,
+    24,
+    7
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.07443308698746982,
+    "coverage": 0.6644715125779884,
+    "clusters": 133,
+    "ari_clustered": 0.3806906982704955,
+    "ami": 0.6234785395608435,
+    "ami_clustered": 0.8003674866055621
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.3143385504053888,
+    "coverage": 0.861953877313164,
+    "clusters": 7,
+    "ari_clustered": 0.335615331477423,
+    "ami": 0.6231161958384027,
+    "ami_clustered": 0.6355708089452106
+   },
+   "knn_preserved": 0.09456384993389505,
+   "silhouette": 0.6876251101493835
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-clip-rep2",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "clip",
+    "repulsion_strength": 2.0
+   },
+   "layout_time": 1.214072585105896,
+   "cluster_time": 3.0067502092570066,
+   "n_layers": 6,
+   "layer_clusters": [
+    4321,
+    653,
+    291,
+    132,
+    62,
+    12
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.08410129844770545,
+    "coverage": 0.6876999376500169,
+    "clusters": 132,
+    "ari_clustered": 0.3889587168229441,
+    "ami": 0.6300658768905871,
+    "ami_clustered": 0.7947458893974793
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.26928339429590453,
+    "coverage": 0.7998524791249811,
+    "clusters": 62,
+    "ari_clustered": 0.5612057721859991,
+    "ami": 0.6953494593622176,
+    "ami_clustered": 0.8141353354930014
+   },
+   "knn_preserved": 0.09306972078734464,
+   "silhouette": 0.691780149936676
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-clip-rep4",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "clip",
+    "repulsion_strength": 4.0
+   },
+   "layout_time": 1.2152701262384653,
+   "cluster_time": 2.910588961094618,
+   "n_layers": 6,
+   "layer_clusters": [
+    4299,
+    849,
+    308,
+    134,
+    47,
+    18
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.07995786302205446,
+    "coverage": 0.6968323763493881,
+    "clusters": 134,
+    "ari_clustered": 0.35598133283183514,
+    "ami": 0.6309760446632725,
+    "ami_clustered": 0.7893487661666143
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.27575442124268496,
+    "coverage": 0.7655273871281923,
+    "clusters": 18,
+    "ari_clustered": 0.5255946080688865,
+    "ami": 0.6356910260685099,
+    "ami_clustered": 0.7485821352057607
+   },
+   "knn_preserved": 0.09009543447924956,
+   "silhouette": 0.6969702243804932
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-clip-rep8",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "clip",
+    "repulsion_strength": 8.0
+   },
+   "layout_time": 1.2381830401718616,
+   "cluster_time": 3.260079165920615,
+   "n_layers": 6,
+   "layer_clusters": [
+    4316,
+    690,
+    287,
+    138,
+    41,
+    13
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.0895570615746436,
+    "coverage": 0.7228889640529934,
+    "clusters": 138,
+    "ari_clustered": 0.35064782890801516,
+    "ami": 0.6416686031834191,
+    "ami_clustered": 0.7875358703349777
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.2315302159367265,
+    "coverage": 0.7615418784053075,
+    "clusters": 41,
+    "ari_clustered": 0.5444991105451593,
+    "ami": 0.6675787063474713,
+    "ami_clustered": 0.7910022792432424
+   },
+   "knn_preserved": 0.08706642456321537,
+   "silhouette": 0.7271624207496643
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep0.5",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 0.5
+   },
+   "layout_time": 1.5054420828819275,
+   "cluster_time": 2.5030189603567123,
+   "n_layers": 5,
+   "layer_clusters": [
+    4383,
+    343,
+    150,
+    61,
+    18
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.08067885105377479,
+    "coverage": 0.5654898956350937,
+    "clusters": 150,
+    "ari_clustered": 0.45861037466341814,
+    "ami": 0.591455075709139,
+    "ami_clustered": 0.8159346960185171
+   },
+   "best_layer": 3,
+   "best": {
+    "ari": 0.28418927619337137,
+    "coverage": 0.802403530720611,
+    "clusters": 61,
+    "ari_clustered": 0.5858103917420519,
+    "ami": 0.7082370164365582,
+    "ami_clustered": 0.8249850863387269
+   },
+   "knn_preserved": 0.07838079830100662,
+   "silhouette": 0.7010532021522522
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep1",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 1.0
+   },
+   "layout_time": 1.5306195840239525,
+   "cluster_time": 3.0412874165922403,
+   "n_layers": 6,
+   "layer_clusters": [
+    4344,
+    961,
+    302,
+    134,
+    67,
+    24
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.0775259413061432,
+    "coverage": 0.6286712118310112,
+    "clusters": 134,
+    "ari_clustered": 0.41505808053434795,
+    "ami": 0.6186095904522988,
+    "ami_clustered": 0.8110323950577332
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.31074453294642546,
+    "coverage": 0.786106956709551,
+    "clusters": 24,
+    "ari_clustered": 0.5589170841065328,
+    "ami": 0.6694871100199306,
+    "ami_clustered": 0.7753113963702642
+   },
+   "knn_preserved": 0.0788829165121501,
+   "silhouette": 0.7093828320503235
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep2",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0
+   },
+   "layout_time": 1.4395274985581636,
+   "cluster_time": 3.2127644158899784,
+   "n_layers": 6,
+   "layer_clusters": [
+    4311,
+    1065,
+    296,
+    132,
+    63,
+    24
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.08087049984133937,
+    "coverage": 0.6502858726348777,
+    "clusters": 132,
+    "ari_clustered": 0.3885626642498938,
+    "ami": 0.6221866960125794,
+    "ami_clustered": 0.7996226547532334
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.33056173039648,
+    "coverage": 0.8018615341355969,
+    "clusters": 24,
+    "ari_clustered": 0.5509915084508227,
+    "ami": 0.6712942391871121,
+    "ami_clustered": 0.7669498957229874
+   },
+   "knn_preserved": 0.08218816421506844,
+   "silhouette": 0.7117665410041809
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep4",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0
+   },
+   "layout_time": 1.534535875543952,
+   "cluster_time": 3.407497623935342,
+   "n_layers": 6,
+   "layer_clusters": [
+    4247,
+    753,
+    309,
+    139,
+    65,
+    22
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.08293591397091621,
+    "coverage": 0.6857316342623345,
+    "clusters": 139,
+    "ari_clustered": 0.3664079269509891,
+    "ami": 0.6324606432653104,
+    "ami_clustered": 0.7929339705484668
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.2584689801227422,
+    "coverage": 0.7919711152496648,
+    "clusters": 65,
+    "ari_clustered": 0.5677678632099515,
+    "ami": 0.6960100022292692,
+    "ami_clustered": 0.8151200918813455
+   },
+   "knn_preserved": 0.08700063980048005,
+   "silhouette": 0.7163110375404358
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep8",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0
+   },
+   "layout_time": 1.5378158744424582,
+   "cluster_time": 3.45327983237803,
+   "n_layers": 5,
+   "layer_clusters": [
+    4141,
+    283,
+    127,
+    54,
+    15
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.07686593874559902,
+    "coverage": 0.708960059334363,
+    "clusters": 127,
+    "ari_clustered": 0.33729502118893917,
+    "ami": 0.6339531070535512,
+    "ami_clustered": 0.7870470162511309
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.20804649148062587,
+    "coverage": 0.7323800170341784,
+    "clusters": 15,
+    "ari_clustered": 0.4445462571108367,
+    "ami": 0.5936087621372693,
+    "ami_clustered": 0.7063210026636465
+   },
+   "knn_preserved": 0.09217871566020831,
+   "silhouette": 0.7145277261734009
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep16",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 16.0
+   },
+   "layout_time": 1.4910924565047026,
+   "cluster_time": 3.4107110425829887,
+   "n_layers": 5,
+   "layer_clusters": [
+    4281,
+    346,
+    161,
+    67,
+    27
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.07317373917650977,
+    "coverage": 0.6762283557942695,
+    "clusters": 161,
+    "ari_clustered": 0.324135756112205,
+    "ami": 0.6148934940372093,
+    "ami_clustered": 0.7792113772721558
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.13224107289230883,
+    "coverage": 0.6844683339513996,
+    "clusters": 27,
+    "ari_clustered": 0.48375106990763034,
+    "ami": 0.6007611193171429,
+    "ami_clustered": 0.7665423614327952
+   },
+   "knn_preserved": 0.10400745638266473,
+   "silhouette": 0.6882911920547485
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep0.5",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 0.5
+   },
+   "layout_time": 0.7488423362374306,
+   "cluster_time": 2.5797792095690966,
+   "n_layers": 6,
+   "layer_clusters": [
+    3118,
+    1135,
+    404,
+    165,
+    68,
+    9
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.06911073623431531,
+    "coverage": 0.5316619734380922,
+    "clusters": 165,
+    "ari_clustered": 0.5377406141596301,
+    "ami": 0.5900686193702306,
+    "ami_clustered": 0.8264233524187311
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.37906795697527407,
+    "coverage": 0.799440887733354,
+    "clusters": 9,
+    "ari_clustered": 0.5047405991634523,
+    "ami": 0.6387678701278982,
+    "ami_clustered": 0.6991400588456571
+   },
+   "knn_preserved": 0.05714338109229486,
+   "silhouette": 0.7453365325927734
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep1",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 1.0
+   },
+   "layout_time": 0.7267994154244661,
+   "cluster_time": 3.402256416156888,
+   "n_layers": 5,
+   "layer_clusters": [
+    3284,
+    384,
+    152,
+    66,
+    13
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.06597328505757273,
+    "coverage": 0.5515691412410499,
+    "clusters": 152,
+    "ari_clustered": 0.46245768172001883,
+    "ami": 0.5854594352212932,
+    "ami_clustered": 0.815587692412672
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.28189660879649897,
+    "coverage": 0.7744642180374833,
+    "clusters": 13,
+    "ari_clustered": 0.4568528607577468,
+    "ami": 0.622412916592498,
+    "ami_clustered": 0.7113270132611648
+   },
+   "knn_preserved": 0.0611242324868445,
+   "silhouette": 0.7349413633346558
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0
+   },
+   "layout_time": 0.7652049586176872,
+   "cluster_time": 3.291069459170103,
+   "n_layers": 7,
+   "layer_clusters": [
+    3358,
+    1359,
+    396,
+    161,
+    70,
+    24,
+    7
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.06879531836556137,
+    "coverage": 0.5782573791001226,
+    "clusters": 161,
+    "ari_clustered": 0.43243463179267827,
+    "ami": 0.5980994192231617,
+    "ami_clustered": 0.8102724381142461
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.30382015394291356,
+    "coverage": 0.8842001882724979,
+    "clusters": 7,
+    "ari_clustered": 0.31273028891289134,
+    "ami": 0.62181111277027,
+    "ami_clustered": 0.6231209965102732
+   },
+   "knn_preserved": 0.06504046345074264,
+   "silhouette": 0.7206700444221497
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0
+   },
+   "layout_time": 0.728300416842103,
+   "cluster_time": 3.40626366622746,
+   "n_layers": 6,
+   "layer_clusters": [
+    3389,
+    231,
+    100,
+    42,
+    13,
+    7
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.11439973573602746,
+    "coverage": 0.69024283892106,
+    "clusters": 100,
+    "ari_clustered": 0.5013577844421133,
+    "ami": 0.6429072029070256,
+    "ami_clustered": 0.8107858631171921
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.3027324992368356,
+    "coverage": 0.8811641923639609,
+    "clusters": 7,
+    "ari_clustered": 0.31262791347790514,
+    "ami": 0.6217897373397571,
+    "ami_clustered": 0.6242122738973208
+   },
+   "knn_preserved": 0.06915579520097245,
+   "silhouette": 0.6988537907600403
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep8",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0
+   },
+   "layout_time": 0.8154946267604828,
+   "cluster_time": 3.2283634580671787,
+   "n_layers": 6,
+   "layer_clusters": [
+    3246,
+    709,
+    284,
+    107,
+    48,
+    13
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.07901134405809336,
+    "coverage": 0.6514187677524257,
+    "clusters": 107,
+    "ari_clustered": 0.4310929552109922,
+    "ami": 0.6197389794608626,
+    "ami_clustered": 0.8044354908038555
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.22837107324606523,
+    "coverage": 0.7682903471630758,
+    "clusters": 48,
+    "ari_clustered": 0.547996567978553,
+    "ami": 0.6791397255572519,
+    "ami_clustered": 0.8059226358166921
+   },
+   "knn_preserved": 0.07190682083199677,
+   "silhouette": 0.7115539908409119
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep16",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 16.0
+   },
+   "layout_time": 0.7226222082972527,
+   "cluster_time": 3.254429331049323,
+   "n_layers": 6,
+   "layer_clusters": [
+    3127,
+    557,
+    228,
+    107,
+    49,
+    12
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.08947812659161082,
+    "coverage": 0.6509949508739186,
+    "clusters": 107,
+    "ari_clustered": 0.4890697960245891,
+    "ami": 0.6264249915962208,
+    "ami_clustered": 0.8136565493228485
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.20503983526657532,
+    "coverage": 0.7568432162810884,
+    "clusters": 49,
+    "ari_clustered": 0.5314930756808008,
+    "ami": 0.6679668427146165,
+    "ami_clustered": 0.8018753694933233
+   },
+   "knn_preserved": 0.07622736611199826,
+   "silhouette": 0.7108232975006104
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep1-adam_alpha2",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 1.0,
+    "adam_alpha": 2.0
+   },
+   "layout_time": 0.758498415350914,
+   "cluster_time": 2.506453165784478,
+   "n_layers": 5,
+   "layer_clusters": [
+    2942,
+    408,
+    153,
+    65,
+    13
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.0715179918564072,
+    "coverage": 0.5556524538589749,
+    "clusters": 153,
+    "ari_clustered": 0.5290447529450856,
+    "ami": 0.5943401705295633,
+    "ami_clustered": 0.8228619678565894
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.2875155251290549,
+    "coverage": 0.7773412826165802,
+    "clusters": 13,
+    "ari_clustered": 0.45850398139790755,
+    "ami": 0.6222806458293036,
+    "ami_clustered": 0.7093594683310841
+   },
+   "knn_preserved": 0.05398251056776907,
+   "silhouette": 0.7337366342544556
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-adam_alpha2",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "adam_alpha": 2.0
+   },
+   "layout_time": 0.7432557921856642,
+   "cluster_time": 2.5421757083386183,
+   "n_layers": 6,
+   "layer_clusters": [
+    3114,
+    351,
+    159,
+    68,
+    24,
+    7
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.08125666013660186,
+    "coverage": 0.5903320849752841,
+    "clusters": 159,
+    "ari_clustered": 0.48230642014325203,
+    "ami": 0.6116476660476003,
+    "ami_clustered": 0.814833021991305
+   },
+   "best_layer": 3,
+   "best": {
+    "ari": 0.3253101052049312,
+    "coverage": 0.8232928126362632,
+    "clusters": 68,
+    "ari_clustered": 0.5796955840656461,
+    "ami": 0.714436059723067,
+    "ami_clustered": 0.8179374243510051
+   },
+   "knn_preserved": 0.06051557789003233,
+   "silhouette": 0.7494952082633972
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0
+   },
+   "layout_time": 0.5999027900397778,
+   "cluster_time": 2.785406168550253,
+   "n_layers": 6,
+   "layer_clusters": [
+    3114,
+    1061,
+    399,
+    167,
+    73,
+    29
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.053681961591365485,
+    "coverage": 0.5811099927054595,
+    "clusters": 167,
+    "ari_clustered": 0.3891704924233585,
+    "ami": 0.5846254042785799,
+    "ami_clustered": 0.7963648298100067
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.28592572808377137,
+    "coverage": 0.781025229329758,
+    "clusters": 29,
+    "ari_clustered": 0.5623262345050067,
+    "ami": 0.6731077063451686,
+    "ami_clustered": 0.7858183404594588
+   },
+   "knn_preserved": 0.06730014094239875,
+   "silhouette": 0.7264090180397034
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep8-adam_alpha2",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0,
+    "adam_alpha": 2.0
+   },
+   "layout_time": 0.5751594994217157,
+   "cluster_time": 2.993662167340517,
+   "n_layers": 7,
+   "layer_clusters": [
+    3147,
+    652,
+    283,
+    121,
+    47,
+    12,
+    6
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.09366325916313951,
+    "coverage": 0.6892811006198322,
+    "clusters": 121,
+    "ari_clustered": 0.40807632247536074,
+    "ami": 0.6421159015272037,
+    "ami_clustered": 0.800287820893938
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.2797731425284039,
+    "coverage": 0.8080517056591778,
+    "clusters": 6,
+    "ari_clustered": 0.31975703174929215,
+    "ami": 0.5943456169660587,
+    "ami_clustered": 0.6124073884600131
+   },
+   "knn_preserved": 0.07385067324591917,
+   "silhouette": 0.7267059683799744
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep1-adam_alpha2-hn16",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 1.0,
+    "adam_alpha": 2.0,
+    "negative_selection_range": 0.0625,
+    "exclude_graph_neighbors": false
+   },
+   "layout_time": 1.0558572933077812,
+   "cluster_time": 2.7953596245497465,
+   "n_layers": 7,
+   "layer_clusters": [
+    3513,
+    271,
+    122,
+    55,
+    12,
+    6,
+    2
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.06393920502493006,
+    "coverage": 0.5879318143845078,
+    "clusters": 122,
+    "ari_clustered": 0.42538055904469224,
+    "ami": 0.5898047685185622,
+    "ami_clustered": 0.8049496026825367
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.2926453390319502,
+    "coverage": 0.8900358206765584,
+    "clusters": 6,
+    "ari_clustered": 0.29983909845885437,
+    "ami": 0.5982819679472187,
+    "ami_clustered": 0.6027945095042916
+   },
+   "knn_preserved": 0.10150850864778548,
+   "silhouette": 0.6124966144561768
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep1-adam_alpha2-hn16-excl",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 1.0,
+    "adam_alpha": 2.0,
+    "negative_selection_range": 0.0625,
+    "exclude_graph_neighbors": true
+   },
+   "layout_time": 1.3451147079467773,
+   "cluster_time": 3.4292739164084196,
+   "n_layers": 7,
+   "layer_clusters": [
+    3531,
+    492,
+    205,
+    100,
+    40,
+    13,
+    6
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.0645649929820156,
+    "coverage": 0.6106793703059225,
+    "clusters": 100,
+    "ari_clustered": 0.4357212334077306,
+    "ami": 0.5882494544135211,
+    "ami_clustered": 0.8022195234270376
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.2954313767690478,
+    "coverage": 0.8846566064493518,
+    "clusters": 6,
+    "ari_clustered": 0.3047007734001448,
+    "ami": 0.5988780769894041,
+    "ami_clustered": 0.6050301395157001
+   },
+   "knn_preserved": 0.10160980553907702,
+   "silhouette": 0.5736823081970215
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep1-adam_alpha2-hn4",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 1.0,
+    "adam_alpha": 2.0,
+    "negative_selection_range": 0.25,
+    "exclude_graph_neighbors": false
+   },
+   "layout_time": 1.2005343325436115,
+   "cluster_time": 3.417685206979513,
+   "n_layers": 7,
+   "layer_clusters": [
+    3309,
+    226,
+    100,
+    34,
+    12,
+    6,
+    2
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.09047225345814362,
+    "coverage": 0.6470094421510336,
+    "clusters": 100,
+    "ari_clustered": 0.4542658824998602,
+    "ami": 0.627682059488355,
+    "ami_clustered": 0.8094660610985488
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.30234111333900654,
+    "coverage": 0.8504048673738431,
+    "clusters": 6,
+    "ari_clustered": 0.32656846218349783,
+    "ami": 0.6023219947658909,
+    "ami_clustered": 0.6144672601300377
+   },
+   "knn_preserved": 0.07764639583914286,
+   "silhouette": 0.7082198858261108
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep1-adam_alpha2-hn4-excl",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 1.0,
+    "adam_alpha": 2.0,
+    "negative_selection_range": 0.25,
+    "exclude_graph_neighbors": true
+   },
+   "layout_time": 1.3085478749126196,
+   "cluster_time": 3.2726406678557396,
+   "n_layers": 7,
+   "layer_clusters": [
+    3221,
+    531,
+    229,
+    103,
+    35,
+    13,
+    6
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.11829157771100612,
+    "coverage": 0.6908378126158874,
+    "clusters": 103,
+    "ari_clustered": 0.4704878177098167,
+    "ami": 0.6440281943679859,
+    "ami_clustered": 0.8058044930892629
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.302282405325039,
+    "coverage": 0.8503722660754964,
+    "clusters": 6,
+    "ari_clustered": 0.3264593177089574,
+    "ami": 0.6023436994040988,
+    "ami_clustered": 0.6145041337482825
+   },
+   "knn_preserved": 0.07817238285800446,
+   "silhouette": 0.6876310706138611
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-hn16",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "negative_selection_range": 0.0625,
+    "exclude_graph_neighbors": false
+   },
+   "layout_time": 1.1629519183188677,
+   "cluster_time": 3.1621982492506504,
+   "n_layers": 7,
+   "layer_clusters": [
+    3644,
+    377,
+    174,
+    77,
+    31,
+    14,
+    7
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.04062930939082888,
+    "coverage": 0.5131403608148695,
+    "clusters": 174,
+    "ari_clustered": 0.3366218566778875,
+    "ami": 0.5319659870019658,
+    "ami_clustered": 0.7891175878879515
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.29414774682169464,
+    "coverage": 0.9148494838806955,
+    "clusters": 7,
+    "ari_clustered": 0.29363361544198663,
+    "ami": 0.6190518687893285,
+    "ami_clustered": 0.6143196547413108
+   },
+   "knn_preserved": 0.11281708401179934,
+   "silhouette": 0.5512571334838867
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-hn16-excl",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "negative_selection_range": 0.0625,
+    "exclude_graph_neighbors": true
+   },
+   "layout_time": 1.266256708651781,
+   "cluster_time": 2.648957373574376,
+   "n_layers": 6,
+   "layer_clusters": [
+    3671,
+    498,
+    221,
+    110,
+    41,
+    10
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.06668780138373637,
+    "coverage": 0.6092815896393073,
+    "clusters": 110,
+    "ari_clustered": 0.41676749772269667,
+    "ami": 0.5938031155272778,
+    "ami_clustered": 0.7994384082315324
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.26742779510929165,
+    "coverage": 0.7269845021577984,
+    "clusters": 10,
+    "ari_clustered": 0.4673729416913692,
+    "ami": 0.5636611875517863,
+    "ami_clustered": 0.6712560275919798
+   },
+   "knn_preserved": 0.11349123228832589,
+   "silhouette": 0.49843281507492065
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-hn4",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "negative_selection_range": 0.25,
+    "exclude_graph_neighbors": false
+   },
+   "layout_time": 1.1359201651066542,
+   "cluster_time": 3.1719147078692913,
+   "n_layers": 7,
+   "layer_clusters": [
+    3485,
+    323,
+    150,
+    55,
+    23,
+    8,
+    2
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.05817683984723152,
+    "coverage": 0.6545240414199496,
+    "clusters": 150,
+    "ari_clustered": 0.3286864553221825,
+    "ami": 0.6055200712502159,
+    "ami_clustered": 0.7814652741872529
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.18031192287467923,
+    "coverage": 0.6852996670592406,
+    "clusters": 8,
+    "ari_clustered": 0.38706110457645443,
+    "ami": 0.545315693007874,
+    "ami_clustered": 0.6629819914175279
+   },
+   "knn_preserved": 0.09587052161495188,
+   "silhouette": 0.6505360007286072
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-hn4-excl",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "negative_selection_range": 0.25,
+    "exclude_graph_neighbors": true
+   },
+   "layout_time": 1.30020054243505,
+   "cluster_time": 3.1712259612977505,
+   "n_layers": 8,
+   "layer_clusters": [
+    3491,
+    697,
+    295,
+    142,
+    40,
+    13,
+    7,
+    2
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.059752883842429834,
+    "coverage": 0.642665319146335,
+    "clusters": 142,
+    "ari_clustered": 0.3371152865545735,
+    "ami": 0.6032273745328322,
+    "ami_clustered": 0.7847007322560852
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.31917632424779824,
+    "coverage": 0.8559430129304899,
+    "clusters": 7,
+    "ari_clustered": 0.3427799352205631,
+    "ami": 0.6240097132313118,
+    "ami_clustered": 0.6342328858426389
+   },
+   "knn_preserved": 0.09648616220426692,
+   "silhouette": 0.6586582064628601
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep1-hn16",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "negative_selection_range": 0.0625,
+    "exclude_graph_neighbors": false
+   },
+   "layout_time": 1.943890580907464,
+   "cluster_time": 2.9344834573566914,
+   "n_layers": 7,
+   "layer_clusters": [
+    4819,
+    441,
+    195,
+    94,
+    37,
+    15,
+    7
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.0847147250378408,
+    "coverage": 0.6633141664866803,
+    "clusters": 94,
+    "ari_clustered": 0.4328817625158018,
+    "ami": 0.6220424351266761,
+    "ami_clustered": 0.8023805623818562
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.30536078617741036,
+    "coverage": 0.885585743452233,
+    "clusters": 7,
+    "ari_clustered": 0.31569912278576356,
+    "ami": 0.6174163068941587,
+    "ami_clustered": 0.6262911584884309
+   },
+   "knn_preserved": 0.12565995797925508,
+   "silhouette": 0.5487926602363586
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep1-hn4",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "negative_selection_range": 0.25,
+    "exclude_graph_neighbors": false
+   },
+   "layout_time": 2.0267069153487682,
+   "cluster_time": 3.036979790776968,
+   "n_layers": 6,
+   "layer_clusters": [
+    4567,
+    656,
+    278,
+    128,
+    58,
+    16
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.08014965749925285,
+    "coverage": 0.6556243352391509,
+    "clusters": 128,
+    "ari_clustered": 0.37530817522581694,
+    "ami": 0.6238381077608999,
+    "ami_clustered": 0.7968820053584998
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.28388190154349247,
+    "coverage": 0.776086132630232,
+    "clusters": 16,
+    "ari_clustered": 0.47923950036204627,
+    "ami": 0.6276086935090912,
+    "ami_clustered": 0.7215509279895876
+   },
+   "knn_preserved": 0.10209125685573285,
+   "silhouette": 0.6866520643234253
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep1-e100",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "n_epochs": 100
+   },
+   "layout_time": 2.962937042117119,
+   "cluster_time": 3.296484000980854,
+   "n_layers": 6,
+   "layer_clusters": [
+    5252,
+    814,
+    347,
+    165,
+    62,
+    19
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.060748533692759024,
+    "coverage": 0.6149705162008077,
+    "clusters": 165,
+    "ari_clustered": 0.3678851383638501,
+    "ami": 0.5945916757654081,
+    "ami_clustered": 0.7938181081750201
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.33962346778214364,
+    "coverage": 0.8390840665229493,
+    "clusters": 62,
+    "ari_clustered": 0.566866728790326,
+    "ami": 0.7228969888944377,
+    "ami_clustered": 0.8168243022304043
+   },
+   "knn_preserved": 0.08955140031308889,
+   "silhouette": 0.6981189250946045
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep8-adam_alpha2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 1.4380165841430426,
+   "cluster_time": 3.6136926244944334,
+   "n_layers": 6,
+   "layer_clusters": [
+    3724,
+    382,
+    170,
+    85,
+    31,
+    15
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.0700306632978023,
+    "coverage": 0.6987721536010172,
+    "clusters": 170,
+    "ari_clustered": 0.30225575721507203,
+    "ami": 0.6208706906795965,
+    "ami_clustered": 0.7705737329065695
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.2912119579554813,
+    "coverage": 0.7949459837238018,
+    "clusters": 15,
+    "ari_clustered": 0.4507374853216623,
+    "ami": 0.6280938053057447,
+    "ami_clustered": 0.7071602782738338
+   },
+   "knn_preserved": 0.08544712971765529,
+   "silhouette": 0.7241930961608887
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "default-e200",
+   "params": {
+    "n_epochs": 200
+   },
+   "layout_time": 4.844394417479634,
+   "cluster_time": 3.7669779174029827,
+   "n_layers": 5,
+   "layer_clusters": [
+    5678,
+    663,
+    254,
+    123,
+    52
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.09048660259856152,
+    "coverage": 0.6925086291561562,
+    "clusters": 123,
+    "ari_clustered": 0.37151724097365735,
+    "ami": 0.637711856534143,
+    "ami_clustered": 0.7956818041652639
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.1320089935340891,
+    "coverage": 0.7116537416102596,
+    "clusters": 52,
+    "ari_clustered": 0.47916783514167444,
+    "ami": 0.6366422529929149,
+    "ami_clustered": 0.792770564068538
+   },
+   "knn_preserved": 0.10370502112389483,
+   "silhouette": 0.7114359736442566
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-clip-rep4-e100",
+   "params": {
+    "repulsion_strength": 4.0,
+    "n_epochs": 100
+   },
+   "layout_time": 2.503820914775133,
+   "cluster_time": 3.4500518348068,
+   "n_layers": 6,
+   "layer_clusters": [
+    5195,
+    652,
+    270,
+    125,
+    47,
+    16
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.1027513630340742,
+    "coverage": 0.7420014752087501,
+    "clusters": 125,
+    "ari_clustered": 0.34591560328612575,
+    "ami": 0.6506805391467564,
+    "ami_clustered": 0.7838006500781792
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.25427095753958556,
+    "coverage": 0.7295477792403082,
+    "clusters": 16,
+    "ari_clustered": 0.5519535216687051,
+    "ami": 0.6170047230010209,
+    "ami_clustered": 0.7377547273301253
+   },
+   "knn_preserved": 0.09658076418607657,
+   "silhouette": 0.7267391085624695
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep2-e100",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 3.173733750358224,
+   "cluster_time": 3.4382457081228495,
+   "n_layers": 6,
+   "layer_clusters": [
+    5156,
+    823,
+    325,
+    150,
+    66,
+    23
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.07620678028836825,
+    "coverage": 0.6602822457404366,
+    "clusters": 150,
+    "ari_clustered": 0.3709688710400744,
+    "ami": 0.6194121928781808,
+    "ami_clustered": 0.791723081040008
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.3374420238413714,
+    "coverage": 0.7959566239725497,
+    "clusters": 23,
+    "ari_clustered": 0.5724810887994418,
+    "ami": 0.6715931408923151,
+    "ami_clustered": 0.7706806876719059
+   },
+   "knn_preserved": 0.09228175904962559,
+   "silhouette": 0.724075198173523
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 1.4163349568843842,
+   "cluster_time": 3.0609772093594074,
+   "n_layers": 7,
+   "layer_clusters": [
+    4057,
+    665,
+    302,
+    135,
+    62,
+    19,
+    3
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.08272009040659764,
+    "coverage": 0.6386553594496901,
+    "clusters": 135,
+    "ari_clustered": 0.3956464757333045,
+    "ami": 0.6166247456047219,
+    "ami_clustered": 0.7979277558415793
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.36471826266488555,
+    "coverage": 0.8438316305946885,
+    "clusters": 62,
+    "ari_clustered": 0.5711135667115081,
+    "ami": 0.72563472586272,
+    "ami_clustered": 0.8148225560938958
+   },
+   "knn_preserved": 0.08006995307159537,
+   "silhouette": 0.7302533388137817
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep1-adam_alpha2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 1.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 1.3663730416446924,
+   "cluster_time": 2.824744541198015,
+   "n_layers": 6,
+   "layer_clusters": [
+    3892,
+    750,
+    299,
+    125,
+    56,
+    23
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.0884908910395377,
+    "coverage": 0.6323633088687757,
+    "clusters": 125,
+    "ari_clustered": 0.4465126307384738,
+    "ami": 0.618478182952787,
+    "ami_clustered": 0.8059410779111691
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.3480219402022277,
+    "coverage": 0.8005289560656753,
+    "clusters": 23,
+    "ari_clustered": 0.5789393862003998,
+    "ami": 0.6784437430932743,
+    "ami_clustered": 0.7738938681916272
+   },
+   "knn_preserved": 0.07091364556450604,
+   "silhouette": 0.7325289249420166
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 1.2758978754281998,
+   "cluster_time": 3.4602761678397655,
+   "n_layers": 6,
+   "layer_clusters": [
+    3832,
+    722,
+    279,
+    129,
+    61,
+    18
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.08661220248889032,
+    "coverage": 0.6918647535138087,
+    "clusters": 129,
+    "ari_clustered": 0.36273660637891825,
+    "ami": 0.6346845334512202,
+    "ami_clustered": 0.7895824064552476
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.26618402683954406,
+    "coverage": 0.7570836508563954,
+    "clusters": 18,
+    "ari_clustered": 0.5401829366371128,
+    "ami": 0.6331399887682515,
+    "ami_clustered": 0.7462890173832077
+   },
+   "knn_preserved": 0.07954716796596424,
+   "silhouette": 0.7409390807151794
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 2.45779687538743,
+   "cluster_time": 3.6389272082597017,
+   "n_layers": 5,
+   "layer_clusters": [
+    3982,
+    924,
+    369,
+    156,
+    38
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.08268599845207882,
+    "coverage": 0.6465693246233531,
+    "clusters": 156,
+    "ari_clustered": 0.39245258587255355,
+    "ami": 0.6195122626822758,
+    "ami_clustered": 0.7955378537752702
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.32540995322132815,
+    "coverage": 0.8093598327553395,
+    "clusters": 38,
+    "ari_clustered": 0.5401805632323793,
+    "ami": 0.6919597094346019,
+    "ami_clustered": 0.7804240840158271
+   },
+   "knn_preserved": 0.073919368838864,
+   "silhouette": 0.7448205351829529
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 2.512195583432913,
+   "cluster_time": 3.8940314166247845,
+   "n_layers": 7,
+   "layer_clusters": [
+    3957,
+    641,
+    288,
+    132,
+    60,
+    25,
+    4
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.11026458945858622,
+    "coverage": 0.738350129793919,
+    "clusters": 132,
+    "ari_clustered": 0.36117504323403077,
+    "ami": 0.6536323117858148,
+    "ami_clustered": 0.7858487273575888
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.322792116674298,
+    "coverage": 0.7919955662234248,
+    "clusters": 25,
+    "ari_clustered": 0.5678047653455457,
+    "ami": 0.6674152486157733,
+    "ami_clustered": 0.7634121346404327
+   },
+   "knn_preserved": 0.07956550619628426,
+   "silhouette": 0.7396332025527954
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep8-e100",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0,
+    "n_epochs": 100
+   },
+   "layout_time": 2.7774991244077682,
+   "cluster_time": 3.033812791109085,
+   "n_layers": 5,
+   "layer_clusters": [
+    5043,
+    756,
+    334,
+    155,
+    52
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.07817512806448701,
+    "coverage": 0.7192009421775222,
+    "clusters": 155,
+    "ari_clustered": 0.3073824116748717,
+    "ami": 0.6334304799401937,
+    "ami_clustered": 0.77506100820973
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.12945632950885075,
+    "coverage": 0.7061237463781995,
+    "clusters": 52,
+    "ari_clustered": 0.4685283600836071,
+    "ami": 0.6449347628888921,
+    "ami_clustered": 0.7964979466498912
+   },
+   "knn_preserved": 0.10187760191835354,
+   "silhouette": 0.7347597479820251
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep8-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 2.4710241239517927,
+   "cluster_time": 3.876946834847331,
+   "n_layers": 5,
+   "layer_clusters": [
+    3966,
+    359,
+    177,
+    73,
+    19
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.08574533543199762,
+    "coverage": 0.7358479801458093,
+    "clusters": 177,
+    "ari_clustered": 0.29480530131931154,
+    "ami": 0.6402747377173569,
+    "ami_clustered": 0.7687381987355497
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.25850942890642237,
+    "coverage": 0.7555595401586869,
+    "clusters": 19,
+    "ari_clustered": 0.53336559340172,
+    "ami": 0.6348145825709298,
+    "ami_clustered": 0.7475116977301837
+   },
+   "knn_preserved": 0.08633959025989639,
+   "silhouette": 0.7397829294204712
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-adam_alpha2-hn4-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "adam_alpha": 2.0,
+    "negative_selection_range": 0.25,
+    "n_epochs": 100
+   },
+   "layout_time": 2.15460541844368,
+   "cluster_time": 2.857709500938654,
+   "n_layers": 7,
+   "layer_clusters": [
+    4301,
+    509,
+    234,
+    105,
+    39,
+    12,
+    6
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.08483898791093682,
+    "coverage": 0.6805887794481416,
+    "clusters": 105,
+    "ari_clustered": 0.3935319120798101,
+    "ami": 0.6303523326050859,
+    "ami_clustered": 0.795964035081953
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.30469819700293455,
+    "coverage": 0.8367815998272131,
+    "clusters": 6,
+    "ari_clustered": 0.3372605233226541,
+    "ami": 0.6051931776438981,
+    "ami_clustered": 0.6195281339565113
+   },
+   "knn_preserved": 0.09815057491807469,
+   "silhouette": 0.6683046221733093
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "default",
+   "params": {},
+   "layout_time": 1.2335836663842201,
+   "cluster_time": 2.8214383739978075,
+   "n_layers": 7,
+   "layer_clusters": [
+    4227,
+    1348,
+    520,
+    231,
+    102,
+    44,
+    13
+   ],
+   "closest_layer": 4,
+   "closest": {
+    "ari": 0.07952637498118945,
+    "coverage": 0.6646304439074286,
+    "clusters": 102,
+    "ari_clustered": 0.4159695589605179,
+    "ami": 0.6227451977101794,
+    "ami_clustered": 0.7996947842853477
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.2781201049951274,
+    "coverage": 0.7803528275513573,
+    "clusters": 13,
+    "ari_clustered": 0.44995851036758155,
+    "ami": 0.6232444714102052,
+    "ami_clustered": 0.7119539308341246
+   },
+   "knn_preserved": 0.09535996199620078,
+   "silhouette": 0.6785402297973633
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-clip-rep2",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "clip",
+    "repulsion_strength": 2.0
+   },
+   "layout_time": 1.2230620011687279,
+   "cluster_time": 2.723907584324479,
+   "n_layers": 6,
+   "layer_clusters": [
+    4274,
+    1190,
+    299,
+    138,
+    51,
+    12
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.06680113459296758,
+    "coverage": 0.6568794852254991,
+    "clusters": 138,
+    "ari_clustered": 0.3514851536249386,
+    "ami": 0.6118421176059444,
+    "ami_clustered": 0.7905085152622982
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.27064770086155454,
+    "coverage": 0.76630574312622,
+    "clusters": 12,
+    "ari_clustered": 0.44716573139598176,
+    "ami": 0.6132099242682497,
+    "ami_clustered": 0.7050650042985525
+   },
+   "knn_preserved": 0.09351100264710899,
+   "silhouette": 0.6971951127052307
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-clip-rep4",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "clip",
+    "repulsion_strength": 4.0
+   },
+   "layout_time": 1.215502791106701,
+   "cluster_time": 3.076280500739813,
+   "n_layers": 7,
+   "layer_clusters": [
+    4203,
+    1588,
+    675,
+    292,
+    129,
+    53,
+    12
+   ],
+   "closest_layer": 4,
+   "closest": {
+    "ari": 0.08673778537984679,
+    "coverage": 0.706983605622094,
+    "clusters": 129,
+    "ari_clustered": 0.3606126675139547,
+    "ami": 0.6383105288346004,
+    "ami_clustered": 0.7902577424373396
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.261775149250379,
+    "coverage": 0.7462314936692354,
+    "clusters": 12,
+    "ari_clustered": 0.4705559458154414,
+    "ami": 0.6118318208532992,
+    "ami_clustered": 0.7124707232877273
+   },
+   "knn_preserved": 0.09070903748741793,
+   "silhouette": 0.7046535611152649
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-clip-rep8",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "clip",
+    "repulsion_strength": 8.0
+   },
+   "layout_time": 1.2388345394283533,
+   "cluster_time": 3.1916191652417183,
+   "n_layers": 6,
+   "layer_clusters": [
+    4153,
+    559,
+    238,
+    110,
+    40,
+    13
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.10545703706310533,
+    "coverage": 0.7476292743358505,
+    "clusters": 110,
+    "ari_clustered": 0.35883886488272765,
+    "ami": 0.6505211674381562,
+    "ami_clustered": 0.783411849898487
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.2360024956291332,
+    "coverage": 0.7282029756835066,
+    "clusters": 13,
+    "ari_clustered": 0.48472891220197795,
+    "ami": 0.6007287201837773,
+    "ami_clustered": 0.7164477125529359
+   },
+   "knn_preserved": 0.08776793464371146,
+   "silhouette": 0.7132866382598877
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep0.5",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 0.5
+   },
+   "layout_time": 1.7320399582386017,
+   "cluster_time": 3.846018249168992,
+   "n_layers": 7,
+   "layer_clusters": [
+    4297,
+    657,
+    276,
+    125,
+    53,
+    20,
+    10
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.08872107945673484,
+    "coverage": 0.6404443556964656,
+    "clusters": 125,
+    "ari_clustered": 0.522973537746854,
+    "ami": 0.6208523602503333,
+    "ami_clustered": 0.8146139592978978
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.39557867199796204,
+    "coverage": 0.8164424648211615,
+    "clusters": 10,
+    "ari_clustered": 0.5087868403307461,
+    "ami": 0.6453159060329965,
+    "ami_clustered": 0.701027345846016
+   },
+   "knn_preserved": 0.07872369409968895,
+   "silhouette": 0.6535526514053345
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep1",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 1.0
+   },
+   "layout_time": 1.4897830430418253,
+   "cluster_time": 3.8829446267336607,
+   "n_layers": 7,
+   "layer_clusters": [
+    4303,
+    623,
+    271,
+    119,
+    53,
+    22,
+    7
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.09161523940096954,
+    "coverage": 0.6472458015640473,
+    "clusters": 119,
+    "ari_clustered": 0.4411556892071593,
+    "ami": 0.6267837315383883,
+    "ami_clustered": 0.8091529387750217
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.33325415004240255,
+    "coverage": 0.8635717167436193,
+    "clusters": 7,
+    "ari_clustered": 0.3539954276377951,
+    "ami": 0.636005663440904,
+    "ami_clustered": 0.6405392757175307
+   },
+   "knn_preserved": 0.07935476208911449,
+   "silhouette": 0.7059803605079651
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep2",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0
+   },
+   "layout_time": 1.4170377496629953,
+   "cluster_time": 4.1823321264237165,
+   "n_layers": 6,
+   "layer_clusters": [
+    4230,
+    904,
+    326,
+    149,
+    66,
+    12
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.0751547874828324,
+    "coverage": 0.6435740803377494,
+    "clusters": 149,
+    "ari_clustered": 0.3897114355215346,
+    "ami": 0.6140071748249559,
+    "ami_clustered": 0.7991718305577798
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.28861646733083046,
+    "coverage": 0.8036301545709058,
+    "clusters": 66,
+    "ari_clustered": 0.568105499512732,
+    "ami": 0.7056362518408827,
+    "ami_clustered": 0.8173050902434719
+   },
+   "knn_preserved": 0.08283844368387686,
+   "silhouette": 0.7011010050773621
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep4",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0
+   },
+   "layout_time": 1.441175915300846,
+   "cluster_time": 3.203093457967043,
+   "n_layers": 6,
+   "layer_clusters": [
+    4168,
+    686,
+    293,
+    131,
+    51,
+    19
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.07461086400342197,
+    "coverage": 0.6674504562144188,
+    "clusters": 131,
+    "ari_clustered": 0.3740913218861219,
+    "ami": 0.6212721216953254,
+    "ami_clustered": 0.7921042154946377
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.30887139969584526,
+    "coverage": 0.7954513038481758,
+    "clusters": 19,
+    "ari_clustered": 0.5106766927762008,
+    "ami": 0.6495976691881183,
+    "ami_clustered": 0.7424685433152349
+   },
+   "knn_preserved": 0.08812654892552524,
+   "silhouette": 0.7063724398612976
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep8",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0
+   },
+   "layout_time": 1.412200666964054,
+   "cluster_time": 3.3861389569938183,
+   "n_layers": 6,
+   "layer_clusters": [
+    4074,
+    659,
+    280,
+    133,
+    53,
+    19
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.08087187552707356,
+    "coverage": 0.6982260818537098,
+    "clusters": 133,
+    "ari_clustered": 0.34116780291059157,
+    "ami": 0.632724408061161,
+    "ami_clustered": 0.7858745324801762
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.25219084485507265,
+    "coverage": 0.7466186340871025,
+    "clusters": 19,
+    "ari_clustered": 0.5278159512533213,
+    "ami": 0.6308004972004907,
+    "ami_clustered": 0.7519586727619255
+   },
+   "knn_preserved": 0.09361666578371483,
+   "silhouette": 0.7048330307006836
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep16",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 16.0
+   },
+   "layout_time": 1.7887694165110588,
+   "cluster_time": 3.8071682918816805,
+   "n_layers": 5,
+   "layer_clusters": [
+    4288,
+    493,
+    225,
+    108,
+    39
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.0844801018073328,
+    "coverage": 0.7043306749691306,
+    "clusters": 108,
+    "ari_clustered": 0.34905153086060425,
+    "ami": 0.632607939089092,
+    "ami_clustered": 0.7856717053717016
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.18292945827789173,
+    "coverage": 0.7260838912909706,
+    "clusters": 39,
+    "ari_clustered": 0.5239583939734115,
+    "ami": 0.6381932234757005,
+    "ami_clustered": 0.7786126676521397
+   },
+   "knn_preserved": 0.10521777958378621,
+   "silhouette": 0.6796163320541382
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep0.5",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 0.5
+   },
+   "layout_time": 0.7033413331955671,
+   "cluster_time": 3.236872499808669,
+   "n_layers": 6,
+   "layer_clusters": [
+    3123,
+    321,
+    142,
+    66,
+    19,
+    9
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.09117324641916266,
+    "coverage": 0.6051656757230357,
+    "clusters": 142,
+    "ari_clustered": 0.6185200617548008,
+    "ami": 0.6119381595298219,
+    "ami_clustered": 0.8270546740693705
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.3948307465713527,
+    "coverage": 0.810835041505528,
+    "clusters": 9,
+    "ari_clustered": 0.5096090337222714,
+    "ami": 0.6465127935284765,
+    "ami_clustered": 0.7001757863541577
+   },
+   "knn_preserved": 0.05754449349516773,
+   "silhouette": 0.7237623929977417
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep1",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 1.0
+   },
+   "layout_time": 0.7133505418896675,
+   "cluster_time": 3.1706041246652603,
+   "n_layers": 7,
+   "layer_clusters": [
+    3292,
+    662,
+    269,
+    120,
+    55,
+    24,
+    7
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.096907659113045,
+    "coverage": 0.6330805374324032,
+    "clusters": 120,
+    "ari_clustered": 0.500501280521781,
+    "ami": 0.6311257517259097,
+    "ami_clustered": 0.8218706913432902
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.3440842238002191,
+    "coverage": 0.8978560571174747,
+    "clusters": 7,
+    "ari_clustered": 0.3511735922937267,
+    "ami": 0.64255785588853,
+    "ami_clustered": 0.6392286415417875
+   },
+   "knn_preserved": 0.0614321983230125,
+   "silhouette": 0.7197450399398804
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0
+   },
+   "layout_time": 0.6630466226488352,
+   "cluster_time": 3.1890677511692047,
+   "n_layers": 5,
+   "layer_clusters": [
+    3387,
+    307,
+    128,
+    61,
+    12
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.08345900883150498,
+    "coverage": 0.6184507047993186,
+    "clusters": 128,
+    "ari_clustered": 0.4788647832266231,
+    "ami": 0.6194770691969241,
+    "ami_clustered": 0.8179909220119153
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.33763299910564315,
+    "coverage": 0.8159819714820142,
+    "clusters": 12,
+    "ari_clustered": 0.4564542770572439,
+    "ami": 0.6344301039005908,
+    "ami_clustered": 0.6983835834039619
+   },
+   "knn_preserved": 0.06576293150874733,
+   "silhouette": 0.7301744222640991
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0
+   },
+   "layout_time": 0.666851207613945,
+   "cluster_time": 3.3934175428003073,
+   "n_layers": 5,
+   "layer_clusters": [
+    3370,
+    325,
+    139,
+    64,
+    22
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.06702027065796508,
+    "coverage": 0.6164498001132895,
+    "clusters": 139,
+    "ari_clustered": 0.42185367048095646,
+    "ami": 0.6054790558183114,
+    "ami_clustered": 0.8058293756445021
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.24984964108972718,
+    "coverage": 0.7412801714828293,
+    "clusters": 22,
+    "ari_clustered": 0.5581280702441535,
+    "ami": 0.6409302965462657,
+    "ami_clustered": 0.772000279335096
+   },
+   "knn_preserved": 0.06937148771949843,
+   "silhouette": 0.7232555747032166
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep8",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0
+   },
+   "layout_time": 0.7578506264835596,
+   "cluster_time": 3.3549415413290262,
+   "n_layers": 6,
+   "layer_clusters": [
+    3202,
+    696,
+    242,
+    110,
+    49,
+    19
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.09342601608326244,
+    "coverage": 0.6653598979579362,
+    "clusters": 110,
+    "ari_clustered": 0.4438117208892339,
+    "ami": 0.6319016571438231,
+    "ami_clustered": 0.8067993895714258
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.2627068518002688,
+    "coverage": 0.7692194841659569,
+    "clusters": 19,
+    "ari_clustered": 0.4995645198617292,
+    "ami": 0.6287969025045445,
+    "ami_clustered": 0.7407323378335259
+   },
+   "knn_preserved": 0.07138490897542851,
+   "silhouette": 0.7184714674949646
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep16",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 16.0
+   },
+   "layout_time": 0.7424194160848856,
+   "cluster_time": 3.019720373675227,
+   "n_layers": 5,
+   "layer_clusters": [
+    3063,
+    238,
+    112,
+    50,
+    18
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.09716265521809452,
+    "coverage": 0.6496501473171169,
+    "clusters": 112,
+    "ari_clustered": 0.46939849133202394,
+    "ami": 0.6311916471534266,
+    "ami_clustered": 0.8140587422702872
+   },
+   "best_layer": 3,
+   "best": {
+    "ari": 0.2363794250704558,
+    "coverage": 0.7740689272950295,
+    "clusters": 50,
+    "ari_clustered": 0.5482767009987648,
+    "ami": 0.6817900584399884,
+    "ami_clustered": 0.8082260426310615
+   },
+   "knn_preserved": 0.07587544673966641,
+   "silhouette": 0.7064558267593384
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep1-adam_alpha2",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 1.0,
+    "adam_alpha": 2.0
+   },
+   "layout_time": 0.7258845418691635,
+   "cluster_time": 2.7684259191155434,
+   "n_layers": 6,
+   "layer_clusters": [
+    2911,
+    908,
+    337,
+    146,
+    67,
+    9
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.08554763821515389,
+    "coverage": 0.596196243515398,
+    "clusters": 146,
+    "ari_clustered": 0.6005678156454882,
+    "ami": 0.6038052808350504,
+    "ami_clustered": 0.8238326469474532
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.357450432829194,
+    "coverage": 0.7694680690658505,
+    "clusters": 9,
+    "ari_clustered": 0.5274171277144389,
+    "ami": 0.6294451787328144,
+    "ami_clustered": 0.7052770779966943
+   },
+   "knn_preserved": 0.054389444631061004,
+   "silhouette": 0.7286998629570007
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-adam_alpha2",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "adam_alpha": 2.0
+   },
+   "layout_time": 0.828015498816967,
+   "cluster_time": 3.0001206267625093,
+   "n_layers": 5,
+   "layer_clusters": [
+    3022,
+    318,
+    129,
+    62,
+    12
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.07878182334638521,
+    "coverage": 0.6008867553150304,
+    "clusters": 129,
+    "ari_clustered": 0.4850225826916145,
+    "ami": 0.6136799234731154,
+    "ami_clustered": 0.819793576468517
+   },
+   "best_layer": 3,
+   "best": {
+    "ari": 0.32409846901368417,
+    "coverage": 0.8201712383195661,
+    "clusters": 62,
+    "ari_clustered": 0.5814027001371838,
+    "ami": 0.7115789727337966,
+    "ami_clustered": 0.8174549887515802
+   },
+   "knn_preserved": 0.060789778095769804,
+   "silhouette": 0.737386167049408
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0
+   },
+   "layout_time": 0.8419379591941833,
+   "cluster_time": 3.485587416216731,
+   "n_layers": 5,
+   "layer_clusters": [
+    3178,
+    363,
+    153,
+    69,
+    21
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.06206413651610953,
+    "coverage": 0.6143755425059803,
+    "clusters": 153,
+    "ari_clustered": 0.3982782375552202,
+    "ami": 0.5968524882145857,
+    "ami_clustered": 0.7975658908714764
+   },
+   "best_layer": 3,
+   "best": {
+    "ari": 0.26913861744719575,
+    "coverage": 0.7959525488102563,
+    "clusters": 69,
+    "ari_clustered": 0.5704778574705986,
+    "ami": 0.6955060734751528,
+    "ami_clustered": 0.8146405153301394
+   },
+   "knn_preserved": 0.06682975078053913,
+   "silhouette": 0.7210590243339539
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep8-adam_alpha2",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0,
+    "adam_alpha": 2.0
+   },
+   "layout_time": 0.6507545001804829,
+   "cluster_time": 3.490958124399185,
+   "n_layers": 4,
+   "layer_clusters": [
+    3142,
+    232,
+    100,
+    45
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.09813814493236249,
+    "coverage": 0.700263663000379,
+    "clusters": 100,
+    "ari_clustered": 0.4185840993688293,
+    "ami": 0.639679875360078,
+    "ami_clustered": 0.7975706412962811
+   },
+   "best_layer": 3,
+   "best": {
+    "ari": 0.20228755858569708,
+    "coverage": 0.7424619685478974,
+    "clusters": 45,
+    "ari_clustered": 0.5438806427301949,
+    "ami": 0.6536649138141695,
+    "ami_clustered": 0.7950371347065935
+   },
+   "knn_preserved": 0.07368941325231135,
+   "silhouette": 0.7107266783714294
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep1-adam_alpha2-hn16",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 1.0,
+    "adam_alpha": 2.0,
+    "negative_selection_range": 0.0625,
+    "exclude_graph_neighbors": false
+   },
+   "layout_time": 1.160911539569497,
+   "cluster_time": 3.4239964187145233,
+   "n_layers": 6,
+   "layer_clusters": [
+    3508,
+    356,
+    150,
+    71,
+    24,
+    6
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.04908924942411237,
+    "coverage": 0.5537126766073459,
+    "clusters": 150,
+    "ari_clustered": 0.37790923937044824,
+    "ami": 0.5640898656781617,
+    "ami_clustered": 0.7991479454148238
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.29488561580453904,
+    "coverage": 0.8781363467800105,
+    "clusters": 6,
+    "ari_clustered": 0.3060791806730328,
+    "ami": 0.5986023953396241,
+    "ami_clustered": 0.6060123820838833
+   },
+   "knn_preserved": 0.1014700856890197,
+   "silhouette": 0.614108681678772
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep1-adam_alpha2-hn16-excl",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 1.0,
+    "adam_alpha": 2.0,
+    "negative_selection_range": 0.0625,
+    "exclude_graph_neighbors": true
+   },
+   "layout_time": 1.3015352506190538,
+   "cluster_time": 2.9400443751364946,
+   "n_layers": 7,
+   "layer_clusters": [
+    3556,
+    511,
+    234,
+    112,
+    37,
+    13,
+    6
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.07192200603395658,
+    "coverage": 0.6086091878609066,
+    "clusters": 112,
+    "ari_clustered": 0.4334934257528557,
+    "ami": 0.6020150146375165,
+    "ami_clustered": 0.8063806118331283
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.3024712644683368,
+    "coverage": 0.8190342680397247,
+    "clusters": 6,
+    "ari_clustered": 0.34963236381819585,
+    "ami": 0.5935430308720946,
+    "ami_clustered": 0.6246372907051503
+   },
+   "knn_preserved": 0.1022129295584911,
+   "silhouette": 0.6030827760696411
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep1-adam_alpha2-hn4",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 1.0,
+    "adam_alpha": 2.0,
+    "negative_selection_range": 0.25,
+    "exclude_graph_neighbors": false
+   },
+   "layout_time": 1.1705873738974333,
+   "cluster_time": 2.7451301235705614,
+   "n_layers": 7,
+   "layer_clusters": [
+    3303,
+    898,
+    290,
+    128,
+    61,
+    13,
+    6
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.08297712222784336,
+    "coverage": 0.6509093724657584,
+    "clusters": 128,
+    "ari_clustered": 0.4245530548862945,
+    "ami": 0.6289676792831883,
+    "ami_clustered": 0.8081366983761571
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.30699017364534503,
+    "coverage": 0.8396138376210832,
+    "clusters": 6,
+    "ari_clustered": 0.33873488010216474,
+    "ami": 0.6029403063446757,
+    "ami_clustered": 0.6194912974564939
+   },
+   "knn_preserved": 0.0784628837129153,
+   "silhouette": 0.7215103507041931
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep1-adam_alpha2-hn4-excl",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 1.0,
+    "adam_alpha": 2.0,
+    "negative_selection_range": 0.25,
+    "exclude_graph_neighbors": true
+   },
+   "layout_time": 1.2987706642597914,
+   "cluster_time": 2.7656752075999975,
+   "n_layers": 6,
+   "layer_clusters": [
+    3307,
+    233,
+    102,
+    45,
+    18,
+    7
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.09960749303942491,
+    "coverage": 0.6775487083773112,
+    "clusters": 102,
+    "ari_clustered": 0.43758014971104314,
+    "ami": 0.6376789159105802,
+    "ami_clustered": 0.8046237976524826
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.2943186685930274,
+    "coverage": 0.7695984742592373,
+    "clusters": 18,
+    "ari_clustered": 0.5293648373319171,
+    "ami": 0.6413299610760564,
+    "ami_clustered": 0.7494437477275182
+   },
+   "knn_preserved": 0.07913994281965137,
+   "silhouette": 0.7059435844421387
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-hn16",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "negative_selection_range": 0.0625,
+    "exclude_graph_neighbors": false
+   },
+   "layout_time": 1.5073188748210669,
+   "cluster_time": 3.7609624173492193,
+   "n_layers": 6,
+   "layer_clusters": [
+    3627,
+    624,
+    266,
+    125,
+    30,
+    7
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.06394905440548145,
+    "coverage": 0.5863180501163459,
+    "clusters": 125,
+    "ari_clustered": 0.3803224220721782,
+    "ami": 0.5817458031648217,
+    "ami_clustered": 0.7952578569713148
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.30685213839989134,
+    "coverage": 0.7617089600593344,
+    "clusters": 7,
+    "ari_clustered": 0.44408796229185227,
+    "ami": 0.5803939559052135,
+    "ami_clustered": 0.6554074184289191
+   },
+   "knn_preserved": 0.11319374544091218,
+   "silhouette": 0.5078660249710083
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-hn16-excl",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "negative_selection_range": 0.0625,
+    "exclude_graph_neighbors": true
+   },
+   "layout_time": 1.58045987598598,
+   "cluster_time": 3.0516445003449917,
+   "n_layers": 7,
+   "layer_clusters": [
+    3670,
+    520,
+    226,
+    111,
+    44,
+    19,
+    7
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.0644898489311579,
+    "coverage": 0.5981156449555604,
+    "clusters": 111,
+    "ari_clustered": 0.4147253482134026,
+    "ami": 0.5912276010907134,
+    "ami_clustered": 0.8002326115898329
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.30683111098098675,
+    "coverage": 0.8707480775421881,
+    "clusters": 7,
+    "ari_clustered": 0.3237661368195857,
+    "ami": 0.6101315247115672,
+    "ami_clustered": 0.6263543792339333
+   },
+   "knn_preserved": 0.11409581172284472,
+   "silhouette": 0.5105355381965637
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-hn4",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "negative_selection_range": 0.25,
+    "exclude_graph_neighbors": false
+   },
+   "layout_time": 1.1652792915701866,
+   "cluster_time": 3.5156957488507032,
+   "n_layers": 6,
+   "layer_clusters": [
+    3492,
+    293,
+    138,
+    55,
+    13,
+    6
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.07558199396277529,
+    "coverage": 0.6535745286056017,
+    "clusters": 138,
+    "ari_clustered": 0.37624895527040814,
+    "ami": 0.6197119032527417,
+    "ami_clustered": 0.7925619655368494
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.2973443829852409,
+    "coverage": 0.8677446829319978,
+    "clusters": 6,
+    "ari_clustered": 0.3147289789462389,
+    "ami": 0.5987709199223586,
+    "ami_clustered": 0.610223240089821
+   },
+   "knn_preserved": 0.09849550829790368,
+   "silhouette": 0.6426293253898621
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-hn4-excl",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "negative_selection_range": 0.25,
+    "exclude_graph_neighbors": true
+   },
+   "layout_time": 1.2720704581588507,
+   "cluster_time": 4.299799917265773,
+   "n_layers": 7,
+   "layer_clusters": [
+    3382,
+    921,
+    299,
+    132,
+    57,
+    19,
+    7
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.07653186426072524,
+    "coverage": 0.6568346584402723,
+    "clusters": 132,
+    "ari_clustered": 0.3766468806558687,
+    "ami": 0.6217132420157272,
+    "ami_clustered": 0.7933047259817338
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.30070110686084106,
+    "coverage": 0.7860132279768042,
+    "clusters": 7,
+    "ari_clustered": 0.3788565364517016,
+    "ami": 0.6089712482099932,
+    "ami_clustered": 0.6573039191831399
+   },
+   "knn_preserved": 0.09872255305424682,
+   "silhouette": 0.6492607593536377
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep1-hn16",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "negative_selection_range": 0.0625,
+    "exclude_graph_neighbors": false
+   },
+   "layout_time": 1.969774752855301,
+   "cluster_time": 4.259180083870888,
+   "n_layers": 7,
+   "layer_clusters": [
+    4761,
+    928,
+    411,
+    169,
+    80,
+    34,
+    10
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.05615338254364524,
+    "coverage": 0.5503262167415818,
+    "clusters": 169,
+    "ari_clustered": 0.3559822720598743,
+    "ami": 0.5605511801229092,
+    "ami_clustered": 0.792340653618533
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.35835484074644997,
+    "coverage": 0.7834744018680544,
+    "clusters": 10,
+    "ari_clustered": 0.5182647538770063,
+    "ami": 0.6213309172281622,
+    "ami_clustered": 0.7002727029650468
+   },
+   "knn_preserved": 0.12686416843693657,
+   "silhouette": 0.6056777834892273
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep1-hn4",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "negative_selection_range": 0.25,
+    "exclude_graph_neighbors": false
+   },
+   "layout_time": 2.41351187415421,
+   "cluster_time": 3.409906042739749,
+   "n_layers": 7,
+   "layer_clusters": [
+    4662,
+    647,
+    285,
+    140,
+    67,
+    13,
+    6
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.07459826826154407,
+    "coverage": 0.6587662853673147,
+    "clusters": 140,
+    "ari_clustered": 0.367166559583588,
+    "ami": 0.6196306904643952,
+    "ami_clustered": 0.7940460066066666
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.30742728695361415,
+    "coverage": 0.7866937800797916,
+    "clusters": 13,
+    "ari_clustered": 0.468423688048699,
+    "ami": 0.6313072479169345,
+    "ami_clustered": 0.7129875115793903
+   },
+   "knn_preserved": 0.1025435998702934,
+   "silhouette": 0.6940746903419495
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep1-e100",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "n_epochs": 100
+   },
+   "layout_time": 3.100451210513711,
+   "cluster_time": 3.925464164465666,
+   "n_layers": 6,
+   "layer_clusters": [
+    5122,
+    766,
+    303,
+    132,
+    59,
+    21
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.09111462311501117,
+    "coverage": 0.6612276833924912,
+    "clusters": 132,
+    "ari_clustered": 0.3934185059021933,
+    "ami": 0.6286818741763738,
+    "ami_clustered": 0.8000557064316818
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.33558671646829114,
+    "coverage": 0.7901209915684893,
+    "clusters": 21,
+    "ari_clustered": 0.5727775081480141,
+    "ami": 0.6668823031537603,
+    "ami_clustered": 0.7647668779203222
+   },
+   "knn_preserved": 0.08897825784483296,
+   "silhouette": 0.7045261263847351
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep8-adam_alpha2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 1.314413083717227,
+   "cluster_time": 3.9715571235865355,
+   "n_layers": 5,
+   "layer_clusters": [
+    3717,
+    542,
+    225,
+    112,
+    35
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.12540854799392942,
+    "coverage": 0.7714037711551862,
+    "clusters": 112,
+    "ari_clustered": 0.3497201607391364,
+    "ami": 0.6674708913678571,
+    "ami_clustered": 0.7822188099981007
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.160653973214855,
+    "coverage": 0.7155821980610377,
+    "clusters": 35,
+    "ari_clustered": 0.4582138585237505,
+    "ami": 0.6333541847300213,
+    "ami_clustered": 0.7661724887188706
+   },
+   "knn_preserved": 0.08591606446441015,
+   "silhouette": 0.7076128721237183
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "default-e200",
+   "params": {
+    "n_epochs": 200
+   },
+   "layout_time": 5.397159792482853,
+   "cluster_time": 4.052736461162567,
+   "n_layers": 6,
+   "layer_clusters": [
+    5524,
+    705,
+    289,
+    129,
+    60,
+    23
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.08027743335689584,
+    "coverage": 0.6746064412015208,
+    "clusters": 129,
+    "ari_clustered": 0.3658356129040254,
+    "ami": 0.6285209497629495,
+    "ami_clustered": 0.7938691591829243
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.22354717427603216,
+    "coverage": 0.7175464262864268,
+    "clusters": 23,
+    "ari_clustered": 0.5710276442850721,
+    "ami": 0.6247828546294472,
+    "ami_clustered": 0.7669594445778678
+   },
+   "knn_preserved": 0.10440216495907664,
+   "silhouette": 0.7096969485282898
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-clip-rep4-e100",
+   "params": {
+    "repulsion_strength": 4.0,
+    "n_epochs": 100
+   },
+   "layout_time": 2.8367772474884987,
+   "cluster_time": 3.048973875120282,
+   "n_layers": 6,
+   "layer_clusters": [
+    5132,
+    625,
+    277,
+    126,
+    56,
+    21
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.10351761488501662,
+    "coverage": 0.7411660669386159,
+    "clusters": 126,
+    "ari_clustered": 0.3514856824585254,
+    "ami": 0.651735200627146,
+    "ami_clustered": 0.7853928979271092
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.32288651826821857,
+    "coverage": 0.7804913830693307,
+    "clusters": 21,
+    "ari_clustered": 0.5816828007597674,
+    "ami": 0.6623161772741382,
+    "ami_clustered": 0.7684367741928707
+   },
+   "knn_preserved": 0.09629142766324955,
+   "silhouette": 0.7247545123100281
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep2-e100",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 3.312135875225067,
+   "cluster_time": 4.007338080555201,
+   "n_layers": 6,
+   "layer_clusters": [
+    5091,
+    641,
+    282,
+    133,
+    62,
+    20
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.0880535598517045,
+    "coverage": 0.6832091088027581,
+    "clusters": 133,
+    "ari_clustered": 0.37640875264457646,
+    "ami": 0.6339135060919188,
+    "ami_clustered": 0.7948111014247089
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.3735521663396611,
+    "coverage": 0.8462971037821582,
+    "clusters": 62,
+    "ari_clustered": 0.5769011207202371,
+    "ami": 0.7318060753051232,
+    "ami_clustered": 0.818589887591284
+   },
+   "knn_preserved": 0.09193537025469183,
+   "silhouette": 0.7164270281791687
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 1.3207689579576254,
+   "cluster_time": 4.22750891558826,
+   "n_layers": 6,
+   "layer_clusters": [
+    4123,
+    662,
+    271,
+    125,
+    48,
+    20
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.10789971133446122,
+    "coverage": 0.6949578016944524,
+    "clusters": 125,
+    "ari_clustered": 0.42045667480919924,
+    "ami": 0.6465633846218438,
+    "ami_clustered": 0.7999720665212973
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.3415966979992217,
+    "coverage": 0.8124651064228633,
+    "clusters": 20,
+    "ari_clustered": 0.5291974959700951,
+    "ami": 0.6669651980117762,
+    "ami_clustered": 0.7531959401470878
+   },
+   "knn_preserved": 0.0810471187729337,
+   "silhouette": 0.722296953201294
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep1-adam_alpha2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 1.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 1.6465640012174845,
+   "cluster_time": 4.181675961241126,
+   "n_layers": 5,
+   "layer_clusters": [
+    3821,
+    754,
+    269,
+    125,
+    59
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.08363615867610323,
+    "coverage": 0.6241192555493522,
+    "clusters": 125,
+    "ari_clustered": 0.4314260960185873,
+    "ami": 0.6168601807898232,
+    "ami_clustered": 0.8072947735832737
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.3341291213966519,
+    "coverage": 0.8320666370538207,
+    "clusters": 59,
+    "ari_clustered": 0.5697907328720616,
+    "ami": 0.717847197583492,
+    "ami_clustered": 0.8155737771893393
+   },
+   "knn_preserved": 0.07147077846660957,
+   "silhouette": 0.7349951863288879
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 1.6557093765586615,
+   "cluster_time": 3.8773663323372602,
+   "n_layers": 6,
+   "layer_clusters": [
+    3809,
+    550,
+    249,
+    104,
+    36,
+    4
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.1586903368837904,
+    "coverage": 0.7658207988133128,
+    "clusters": 104,
+    "ari_clustered": 0.4341872002587052,
+    "ami": 0.6702171519125696,
+    "ami_clustered": 0.7928182766447569
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.3439306504793019,
+    "coverage": 0.8307544347953657,
+    "clusters": 36,
+    "ari_clustered": 0.5166268459684216,
+    "ami": 0.6918654416807568,
+    "ami_clustered": 0.7700908456738699
+   },
+   "knn_preserved": 0.07993838354612473,
+   "silhouette": 0.7175323367118835
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 2.6196735855191946,
+   "cluster_time": 5.4560710825026035,
+   "n_layers": 6,
+   "layer_clusters": [
+    4122,
+    1468,
+    296,
+    137,
+    67,
+    14
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.09221222257097056,
+    "coverage": 0.6647363981270554,
+    "clusters": 137,
+    "ari_clustered": 0.3955066756298198,
+    "ami": 0.6297480525982043,
+    "ami_clustered": 0.7963013678104947
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.4002044852084577,
+    "coverage": 0.8672882647551439,
+    "clusters": 67,
+    "ari_clustered": 0.5737915841043497,
+    "ami": 0.7330328892650247,
+    "ami_clustered": 0.8100656540923584
+   },
+   "knn_preserved": 0.07398398926951552,
+   "silhouette": 0.7382597923278809
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 2.5668953750282526,
+   "cluster_time": 3.7697845436632633,
+   "n_layers": 5,
+   "layer_clusters": [
+    3949,
+    615,
+    278,
+    131,
+    44
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.10119286024223947,
+    "coverage": 0.728785723891454,
+    "clusters": 131,
+    "ari_clustered": 0.3545779910441171,
+    "ami": 0.6486105012950444,
+    "ami_clustered": 0.7857403404239055
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.26360080867957086,
+    "coverage": 0.7770152696331132,
+    "clusters": 44,
+    "ari_clustered": 0.5533324924777538,
+    "ami": 0.6773163032351266,
+    "ami_clustered": 0.7928714948126491
+   },
+   "knn_preserved": 0.07932099645868397,
+   "silhouette": 0.7449732422828674
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep8-e100",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0,
+    "n_epochs": 100
+   },
+   "layout_time": 4.182499751448631,
+   "cluster_time": 3.564002625644207,
+   "n_layers": 6,
+   "layer_clusters": [
+    5004,
+    833,
+    345,
+    160,
+    77,
+    23
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.08759023906223877,
+    "coverage": 0.741504305408963,
+    "clusters": 160,
+    "ari_clustered": 0.3146597821985749,
+    "ami": 0.6426193583478192,
+    "ami_clustered": 0.7764702921827095
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.28038395147735384,
+    "coverage": 0.7641459071107507,
+    "clusters": 23,
+    "ari_clustered": 0.5462119144466301,
+    "ami": 0.6571224776239739,
+    "ami_clustered": 0.7704337436863534
+   },
+   "knn_preserved": 0.10215878811659389,
+   "silhouette": 0.7277544140815735
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep8-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 2.734806500375271,
+   "cluster_time": 5.33711195923388,
+   "n_layers": 5,
+   "layer_clusters": [
+    3888,
+    366,
+    176,
+    85,
+    31
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.07338424470605392,
+    "coverage": 0.7053046387572385,
+    "clusters": 176,
+    "ari_clustered": 0.29658189117286504,
+    "ami": 0.6276624844170681,
+    "ami_clustered": 0.7706025728703602
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.2978048802694072,
+    "coverage": 0.7756989922123648,
+    "clusters": 31,
+    "ari_clustered": 0.5758295995198389,
+    "ami": 0.6680688837327693,
+    "ami_clustered": 0.7780588940912004
+   },
+   "knn_preserved": 0.086766900134655,
+   "silhouette": 0.7547573447227478
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-adam_alpha2-hn4-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "adam_alpha": 2.0,
+    "negative_selection_range": 0.25,
+    "n_epochs": 100
+   },
+   "layout_time": 2.150166207924485,
+   "cluster_time": 3.417731501162052,
+   "n_layers": 5,
+   "layer_clusters": [
+    4268,
+    283,
+    136,
+    63,
+    12
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.08796254567140252,
+    "coverage": 0.691591717640155,
+    "clusters": 136,
+    "ari_clustered": 0.3703337308244357,
+    "ami": 0.6367576508510894,
+    "ami_clustered": 0.7909653734244595
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.28078316364172795,
+    "coverage": 0.7637954431535235,
+    "clusters": 12,
+    "ari_clustered": 0.4641533458848543,
+    "ami": 0.6171050620739891,
+    "ami_clustered": 0.7034540555290162
+   },
+   "knn_preserved": 0.10023356501601248,
+   "silhouette": 0.6836147308349609
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "default",
+   "params": {},
+   "layout_time": 1.2226158753037453,
+   "cluster_time": 3.4061597920954227,
+   "n_layers": 7,
+   "layer_clusters": [
+    4293,
+    696,
+    302,
+    128,
+    51,
+    18,
+    7
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.08070370274984705,
+    "coverage": 0.6474577100033009,
+    "clusters": 128,
+    "ari_clustered": 0.39454732828865546,
+    "ami": 0.6230548823279461,
+    "ami_clustered": 0.8022811153966095
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.3114925854458919,
+    "coverage": 0.8791429118664651,
+    "clusters": 7,
+    "ari_clustered": 0.3236052096373739,
+    "ami": 0.6245145578895361,
+    "ami_clustered": 0.6296337451710137
+   },
+   "knn_preserved": 0.09451814989960547,
+   "silhouette": 0.689870297908783
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-clip-rep2",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "clip",
+    "repulsion_strength": 2.0
+   },
+   "layout_time": 1.5322591681033373,
+   "cluster_time": 4.357313999906182,
+   "n_layers": 7,
+   "layer_clusters": [
+    4303,
+    728,
+    300,
+    127,
+    58,
+    21,
+    7
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.08024869979381885,
+    "coverage": 0.6560400017930714,
+    "clusters": 127,
+    "ari_clustered": 0.3871758848686254,
+    "ami": 0.6237646003674062,
+    "ami_clustered": 0.7983861775999564
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.304181987508643,
+    "coverage": 0.8724107437578702,
+    "clusters": 7,
+    "ari_clustered": 0.31886764456662947,
+    "ami": 0.6185935924404059,
+    "ami_clustered": 0.6283013394438252
+   },
+   "knn_preserved": 0.0934099968388384,
+   "silhouette": 0.6960727572441101
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-clip-rep4",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "clip",
+    "repulsion_strength": 4.0
+   },
+   "layout_time": 1.241170585155487,
+   "cluster_time": 3.617869956418872,
+   "n_layers": 8,
+   "layer_clusters": [
+    4345,
+    455,
+    207,
+    97,
+    26,
+    12,
+    7,
+    2
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.09685486528277637,
+    "coverage": 0.7013272803589403,
+    "clusters": 97,
+    "ari_clustered": 0.40351190025307293,
+    "ami": 0.6444146233625865,
+    "ami_clustered": 0.8012700350509119
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.33945271699580104,
+    "coverage": 0.8141766745860654,
+    "clusters": 7,
+    "ari_clustered": 0.41466779050348374,
+    "ami": 0.6030965806888382,
+    "ami_clustered": 0.6455991975423627
+   },
+   "knn_preserved": 0.09002615672026282,
+   "silhouette": 0.7087448239326477
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-clip-rep8",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "clip",
+    "repulsion_strength": 8.0
+   },
+   "layout_time": 1.962466625496745,
+   "cluster_time": 3.5778565853834152,
+   "n_layers": 6,
+   "layer_clusters": [
+    4227,
+    405,
+    182,
+    84,
+    33,
+    12
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.167132496979981,
+    "coverage": 0.7700182159754512,
+    "clusters": 84,
+    "ari_clustered": 0.4426885353707746,
+    "ami": 0.6771760269485954,
+    "ami_clustered": 0.7997281358712053
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.24193772271935662,
+    "coverage": 0.7277302568574794,
+    "clusters": 33,
+    "ari_clustered": 0.6124373728664473,
+    "ami": 0.6553578842475977,
+    "ami_clustered": 0.8011051172616253
+   },
+   "knn_preserved": 0.08744483249045393,
+   "silhouette": 0.6801256537437439
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep0.5",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 0.5
+   },
+   "layout_time": 1.5081316661089659,
+   "cluster_time": 5.208047749474645,
+   "n_layers": 7,
+   "layer_clusters": [
+    4309,
+    1182,
+    311,
+    138,
+    67,
+    20,
+    5
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.06883428804603393,
+    "coverage": 0.6018566439408449,
+    "clusters": 138,
+    "ari_clustered": 0.44132694169611053,
+    "ami": 0.6036168552213493,
+    "ami_clustered": 0.8154410484349522
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.2495811141590413,
+    "coverage": 0.8486606979122944,
+    "clusters": 5,
+    "ari_clustered": 0.2581163015479725,
+    "ami": 0.5667385181067752,
+    "ami_clustered": 0.5575877263987625
+   },
+   "knn_preserved": 0.07935767291932401,
+   "silhouette": 0.6843618154525757
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep1",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 1.0
+   },
+   "layout_time": 1.4771759994328022,
+   "cluster_time": 3.391613084822893,
+   "n_layers": 6,
+   "layer_clusters": [
+    4338,
+    516,
+    219,
+    94,
+    40,
+    16
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.1382626912308756,
+    "coverage": 0.6907196329093807,
+    "clusters": 94,
+    "ari_clustered": 0.503191169036102,
+    "ami": 0.6532172565412591,
+    "ami_clustered": 0.8160489201393972
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.35572644074978127,
+    "coverage": 0.7978801005750054,
+    "clusters": 16,
+    "ari_clustered": 0.5505205039704946,
+    "ami": 0.6695019472604478,
+    "ami_clustered": 0.756122232730027
+   },
+   "knn_preserved": 0.07957802276618524,
+   "silhouette": 0.7060251235961914
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep2",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0
+   },
+   "layout_time": 1.3512528762221336,
+   "cluster_time": 2.805615207180381,
+   "n_layers": 6,
+   "layer_clusters": [
+    4346,
+    799,
+    335,
+    150,
+    66,
+    26
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.06869527726756314,
+    "coverage": 0.6197547567331869,
+    "clusters": 150,
+    "ari_clustered": 0.38482103059907663,
+    "ami": 0.6041003721482536,
+    "ami_clustered": 0.79909666652202
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.30937925241548786,
+    "coverage": 0.7769215409003664,
+    "clusters": 26,
+    "ari_clustered": 0.5834282558951842,
+    "ami": 0.6760905104470171,
+    "ami_clustered": 0.7896377770874725
+   },
+   "knn_preserved": 0.08306577952324094,
+   "silhouette": 0.6963104605674744
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep4",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0
+   },
+   "layout_time": 1.3113109152764082,
+   "cluster_time": 2.901517916470766,
+   "n_layers": 7,
+   "layer_clusters": [
+    4182,
+    706,
+    294,
+    125,
+    52,
+    19,
+    5
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.08373548660221328,
+    "coverage": 0.6859272420524147,
+    "clusters": 125,
+    "ari_clustered": 0.3687829127765392,
+    "ami": 0.6334969221898008,
+    "ami_clustered": 0.7936902803401642
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.25146650158618816,
+    "coverage": 0.8474952014963996,
+    "clusters": 5,
+    "ari_clustered": 0.2607387996103333,
+    "ami": 0.5658018062307387,
+    "ami_clustered": 0.5575874567852757
+   },
+   "knn_preserved": 0.08781683659123153,
+   "silhouette": 0.709821879863739
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep8",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0
+   },
+   "layout_time": 1.3119095843285322,
+   "cluster_time": 2.9601642936468124,
+   "n_layers": 6,
+   "layer_clusters": [
+    4267,
+    596,
+    281,
+    130,
+    52,
+    12
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.08372819294059432,
+    "coverage": 0.6929202205477833,
+    "clusters": 130,
+    "ari_clustered": 0.3531941475990463,
+    "ami": 0.634486167941269,
+    "ami_clustered": 0.7902216334649298
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.20091152325242795,
+    "coverage": 0.6920033090317822,
+    "clusters": 12,
+    "ari_clustered": 0.4819876504294228,
+    "ami": 0.579228633969101,
+    "ami_clustered": 0.7142395911098139
+   },
+   "knn_preserved": 0.09288488306903965,
+   "silhouette": 0.6979221701622009
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep16",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 16.0
+   },
+   "layout_time": 1.410720581188798,
+   "cluster_time": 3.2897487487643957,
+   "n_layers": 5,
+   "layer_clusters": [
+    4350,
+    268,
+    114,
+    50,
+    18
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.1079849707809021,
+    "coverage": 0.7192783702610956,
+    "clusters": 114,
+    "ari_clustered": 0.37367463554679514,
+    "ami": 0.6489556827666904,
+    "ami_clustered": 0.7900371339492154
+   },
+   "best_layer": 3,
+   "best": {
+    "ari": 0.1875254615019355,
+    "coverage": 0.7601766990370391,
+    "clusters": 50,
+    "ari_clustered": 0.5032961946349602,
+    "ami": 0.6697849263394708,
+    "ami_clustered": 0.801869863836601
+   },
+   "knn_preserved": 0.10426797568641742,
+   "silhouette": 0.6739847660064697
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep0.5",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 0.5
+   },
+   "layout_time": 0.7372650429606438,
+   "cluster_time": 3.162578873336315,
+   "n_layers": 6,
+   "layer_clusters": [
+    3166,
+    349,
+    142,
+    65,
+    25,
+    11
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.0712308513445521,
+    "coverage": 0.5535496701156124,
+    "clusters": 142,
+    "ari_clustered": 0.5317941306265903,
+    "ami": 0.5961017395742672,
+    "ami_clustered": 0.8283503543869246
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.4243696091945135,
+    "coverage": 0.8344506069954236,
+    "clusters": 11,
+    "ari_clustered": 0.5194593243190725,
+    "ami": 0.6660186186513505,
+    "ami_clustered": 0.7148500102475749
+   },
+   "knn_preserved": 0.0578285905236176,
+   "silhouette": 0.7367478609085083
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep1",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 1.0
+   },
+   "layout_time": 0.7832808755338192,
+   "cluster_time": 2.9810062926262617,
+   "n_layers": 7,
+   "layer_clusters": [
+    3254,
+    941,
+    379,
+    134,
+    64,
+    26,
+    7
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.07325372236469546,
+    "coverage": 0.5746712362819849,
+    "clusters": 134,
+    "ari_clustered": 0.47688744417019313,
+    "ami": 0.5990799750050364,
+    "ami_clustered": 0.8199252393673961
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.33843419370370564,
+    "coverage": 0.8110306492956082,
+    "clusters": 26,
+    "ari_clustered": 0.5543208138574232,
+    "ami": 0.6820296729033704,
+    "ami_clustered": 0.7816473958382705
+   },
+   "knn_preserved": 0.0620542427387885,
+   "silhouette": 0.7224478125572205
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0
+   },
+   "layout_time": 0.6648307908326387,
+   "cluster_time": 3.7528731264173985,
+   "n_layers": 5,
+   "layer_clusters": [
+    3442,
+    315,
+    139,
+    66,
+    22
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.0691422947797155,
+    "coverage": 0.58427231864509,
+    "clusters": 139,
+    "ari_clustered": 0.44510347325400157,
+    "ami": 0.6006661783186062,
+    "ami_clustered": 0.8146653868189648
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.34417389618442323,
+    "coverage": 0.801128004922796,
+    "clusters": 22,
+    "ari_clustered": 0.568825126494932,
+    "ami": 0.6727467015045181,
+    "ami_clustered": 0.7693047187524865
+   },
+   "knn_preserved": 0.06606769543168485,
+   "silhouette": 0.7229326963424683
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0
+   },
+   "layout_time": 0.7114829178899527,
+   "cluster_time": 3.6963153332471848,
+   "n_layers": 6,
+   "layer_clusters": [
+    3379,
+    322,
+    139,
+    64,
+    22,
+    7
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.059087932479903044,
+    "coverage": 0.604301741316848,
+    "clusters": 139,
+    "ari_clustered": 0.4177062659959708,
+    "ami": 0.5996485176535655,
+    "ami_clustered": 0.8077684566782576
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.30106455074210636,
+    "coverage": 0.8915843823480271,
+    "clusters": 7,
+    "ari_clustered": 0.30705532617586323,
+    "ami": 0.6241430131819456,
+    "ami_clustered": 0.621600216861561
+   },
+   "knn_preserved": 0.06988262950429144,
+   "silhouette": 0.7172891497612
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep8",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0
+   },
+   "layout_time": 0.663442250341177,
+   "cluster_time": 3.518422083929181,
+   "n_layers": 5,
+   "layer_clusters": [
+    3312,
+    217,
+    103,
+    36,
+    11
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.09470437247038366,
+    "coverage": 0.6666884008655645,
+    "clusters": 103,
+    "ari_clustered": 0.45146720288092096,
+    "ami": 0.6362996016601025,
+    "ami_clustered": 0.8099963018193779
+   },
+   "best_layer": 3,
+   "best": {
+    "ari": 0.23059851957669975,
+    "coverage": 0.765221749956192,
+    "clusters": 36,
+    "ari_clustered": 0.5227142134714624,
+    "ami": 0.6572995562923978,
+    "ami_clustered": 0.7809907918652237
+   },
+   "knn_preserved": 0.07204304768580266,
+   "silhouette": 0.7125352621078491
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep16",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 16.0
+   },
+   "layout_time": 0.6892414595931768,
+   "cluster_time": 3.048390459269285,
+   "n_layers": 6,
+   "layer_clusters": [
+    3215,
+    450,
+    193,
+    90,
+    31,
+    12
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.10516493458145937,
+    "coverage": 0.6630411306130267,
+    "clusters": 90,
+    "ari_clustered": 0.4830753680024257,
+    "ami": 0.6365896176446522,
+    "ami_clustered": 0.8144012320663252
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.1816866860809257,
+    "coverage": 0.6865303660718288,
+    "clusters": 12,
+    "ari_clustered": 0.448314051791572,
+    "ami": 0.5703577956010041,
+    "ami_clustered": 0.7046187468606309
+   },
+   "knn_preserved": 0.07625065275367449,
+   "silhouette": 0.7070791125297546
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep1-adam_alpha2",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 1.0,
+    "adam_alpha": 2.0
+   },
+   "layout_time": 0.6791430003941059,
+   "cluster_time": 3.1118250004947186,
+   "n_layers": 6,
+   "layer_clusters": [
+    2925,
+    309,
+    135,
+    69,
+    29,
+    13
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.0972764946635374,
+    "coverage": 0.6141799347159,
+    "clusters": 135,
+    "ari_clustered": 0.6235875363152305,
+    "ami": 0.6172621077002416,
+    "ami_clustered": 0.8279051954293652
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.33821834017553665,
+    "coverage": 0.8010505768392226,
+    "clusters": 29,
+    "ari_clustered": 0.5867154156081491,
+    "ami": 0.6856346256581827,
+    "ami_clustered": 0.7899315779289445
+   },
+   "knn_preserved": 0.054545756213312625,
+   "silhouette": 0.7371569275856018
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-adam_alpha2",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "adam_alpha": 2.0
+   },
+   "layout_time": 0.80543820746243,
+   "cluster_time": 2.999641042202711,
+   "n_layers": 7,
+   "layer_clusters": [
+    3097,
+    941,
+    339,
+    137,
+    69,
+    32,
+    13
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.07757511337092395,
+    "coverage": 0.5997905366581224,
+    "clusters": 137,
+    "ari_clustered": 0.4970022468267681,
+    "ami": 0.6139492229478914,
+    "ami_clustered": 0.8232206167632311
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.35761546964339824,
+    "coverage": 0.8156070565510272,
+    "clusters": 32,
+    "ari_clustered": 0.5901224573158067,
+    "ami": 0.6914839596073468,
+    "ami_clustered": 0.7906553563513957
+   },
+   "knn_preserved": 0.061438019983431555,
+   "silhouette": 0.7462894320487976
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0
+   },
+   "layout_time": 0.6621133759617805,
+   "cluster_time": 3.735164999961853,
+   "n_layers": 6,
+   "layer_clusters": [
+    3203,
+    781,
+    316,
+    137,
+    68,
+    24
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.06354772505839693,
+    "coverage": 0.6085888120494398,
+    "clusters": 137,
+    "ari_clustered": 0.4208637088660905,
+    "ami": 0.5985529289024141,
+    "ami_clustered": 0.8035222899404781
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.31035252865069013,
+    "coverage": 0.7842120062431487,
+    "clusters": 24,
+    "ari_clustered": 0.5646091163992077,
+    "ami": 0.6674637127269568,
+    "ami_clustered": 0.7725352075552337
+   },
+   "knn_preserved": 0.06814166195597311,
+   "silhouette": 0.7066094279289246
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep8-adam_alpha2",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0,
+    "adam_alpha": 2.0
+   },
+   "layout_time": 0.643224872648716,
+   "cluster_time": 3.9697656258940697,
+   "n_layers": 5,
+   "layer_clusters": [
+    3105,
+    258,
+    114,
+    48,
+    11
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.09510213635039917,
+    "coverage": 0.6704375501754357,
+    "clusters": 114,
+    "ari_clustered": 0.4359828058805606,
+    "ami": 0.6337424490211029,
+    "ami_clustered": 0.8047162348072875
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.24519482429267836,
+    "coverage": 0.7290832107388677,
+    "clusters": 11,
+    "ari_clustered": 0.4687630514315859,
+    "ami": 0.5971207217823646,
+    "ami_clustered": 0.7025536638555488
+   },
+   "knn_preserved": 0.07500569067305962,
+   "silhouette": 0.7223057746887207
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep1-adam_alpha2-hn16",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 1.0,
+    "adam_alpha": 2.0,
+    "negative_selection_range": 0.0625,
+    "exclude_graph_neighbors": false
+   },
+   "layout_time": 1.2218594998121262,
+   "cluster_time": 3.754554918035865,
+   "n_layers": 6,
+   "layer_clusters": [
+    3509,
+    477,
+    194,
+    88,
+    31,
+    8
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.0907915110705132,
+    "coverage": 0.6321065736442953,
+    "clusters": 88,
+    "ari_clustered": 0.503259539890008,
+    "ami": 0.6163024976572921,
+    "ami_clustered": 0.8171453843711834
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.30852901381120273,
+    "coverage": 0.9269975426771371,
+    "clusters": 8,
+    "ari_clustered": 0.30973667794823023,
+    "ami": 0.6305791189917883,
+    "ami_clustered": 0.633701975566793
+   },
+   "knn_preserved": 0.10147357868527114,
+   "silhouette": 0.5857144594192505
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep1-adam_alpha2-hn16-excl",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 1.0,
+    "adam_alpha": 2.0,
+    "negative_selection_range": 0.0625,
+    "exclude_graph_neighbors": true
+   },
+   "layout_time": 1.4587220419198275,
+   "cluster_time": 2.977927416563034,
+   "n_layers": 6,
+   "layer_clusters": [
+    3515,
+    269,
+    121,
+    52,
+    22,
+    8
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.07693687943881446,
+    "coverage": 0.6057524990932764,
+    "clusters": 121,
+    "ari_clustered": 0.4400575583046164,
+    "ami": 0.6023382373876198,
+    "ami_clustered": 0.8080755414922701
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.32253371530057584,
+    "coverage": 0.8980190636092082,
+    "clusters": 8,
+    "ari_clustered": 0.33095517564328397,
+    "ami": 0.6354159662249901,
+    "ami_clustered": 0.6436879818425189
+   },
+   "knn_preserved": 0.10220099515463203,
+   "silhouette": 0.5957023501396179
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep1-adam_alpha2-hn4",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 1.0,
+    "adam_alpha": 2.0,
+    "negative_selection_range": 0.25,
+    "exclude_graph_neighbors": false
+   },
+   "layout_time": 1.1731342505663633,
+   "cluster_time": 2.97032012604177,
+   "n_layers": 6,
+   "layer_clusters": [
+    3302,
+    355,
+    161,
+    76,
+    30,
+    10
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.05701075776299059,
+    "coverage": 0.6017262387474581,
+    "clusters": 161,
+    "ari_clustered": 0.3852535339047936,
+    "ami": 0.5947304057301198,
+    "ami_clustered": 0.8004734775859029
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.3581507928585963,
+    "coverage": 0.767992860315662,
+    "clusters": 10,
+    "ari_clustered": 0.5385514463416018,
+    "ami": 0.6335649250116178,
+    "ami_clustered": 0.7145906354973552
+   },
+   "knn_preserved": 0.08010139003785825,
+   "silhouette": 0.6937204003334045
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep1-adam_alpha2-hn4-excl",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 1.0,
+    "adam_alpha": 2.0,
+    "negative_selection_range": 0.25,
+    "exclude_graph_neighbors": true
+   },
+   "layout_time": 1.3035969603806734,
+   "cluster_time": 2.800361292436719,
+   "n_layers": 6,
+   "layer_clusters": [
+    3325,
+    567,
+    206,
+    86,
+    14,
+    6
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.1310681662322336,
+    "coverage": 0.7031774040401159,
+    "clusters": 86,
+    "ari_clustered": 0.50138625471249,
+    "ami": 0.6545999263966363,
+    "ami_clustered": 0.8142928796083827
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.3151817424642152,
+    "coverage": 0.7744397670637233,
+    "clusters": 14,
+    "ari_clustered": 0.5160056468169711,
+    "ami": 0.6465147120393788,
+    "ami_clustered": 0.7430913949833189
+   },
+   "knn_preserved": 0.07973025918614352,
+   "silhouette": 0.6814833283424377
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-hn16",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "negative_selection_range": 0.0625,
+    "exclude_graph_neighbors": false
+   },
+   "layout_time": 1.1017023753374815,
+   "cluster_time": 3.0353905837982893,
+   "n_layers": 7,
+   "layer_clusters": [
+    3690,
+    614,
+    274,
+    129,
+    57,
+    17,
+    7
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.057770874889272725,
+    "coverage": 0.5583013093496448,
+    "clusters": 129,
+    "ari_clustered": 0.4004361328737519,
+    "ami": 0.5737848749058337,
+    "ami_clustered": 0.8054410921270582
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.30387359584008505,
+    "coverage": 0.8880634421265827,
+    "clusters": 7,
+    "ari_clustered": 0.3147104926949307,
+    "ami": 0.6145070211155441,
+    "ami_clustered": 0.625952737282336
+   },
+   "knn_preserved": 0.11272626610926209,
+   "silhouette": 0.5374121069908142
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-hn16-excl",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "negative_selection_range": 0.0625,
+    "exclude_graph_neighbors": true
+   },
+   "layout_time": 1.2531257513910532,
+   "cluster_time": 4.290919749066234,
+   "n_layers": 7,
+   "layer_clusters": [
+    3660,
+    641,
+    254,
+    126,
+    50,
+    17,
+    2
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.061228068980568276,
+    "coverage": 0.5799567217764448,
+    "clusters": 126,
+    "ari_clustered": 0.39576677948332434,
+    "ami": 0.5818091780281734,
+    "ami_clustered": 0.8002810333355672
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.21415468979522356,
+    "coverage": 0.7182921809861078,
+    "clusters": 17,
+    "ari_clustered": 0.5159531836838255,
+    "ami": 0.6061261674285048,
+    "ami_clustered": 0.7454871352376351
+   },
+   "knn_preserved": 0.11400208299009794,
+   "silhouette": 0.5158151388168335
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-hn4",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "negative_selection_range": 0.25,
+    "exclude_graph_neighbors": false
+   },
+   "layout_time": 1.1210218332707882,
+   "cluster_time": 3.611352249979973,
+   "n_layers": 6,
+   "layer_clusters": [
+    3458,
+    654,
+    285,
+    134,
+    56,
+    12
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.06626865359540125,
+    "coverage": 0.6417728586040939,
+    "clusters": 134,
+    "ari_clustered": 0.3516100579442637,
+    "ami": 0.6084090163459008,
+    "ami_clustered": 0.7887292726239484
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.28675317388995347,
+    "coverage": 0.7797415532073565,
+    "clusters": 12,
+    "ari_clustered": 0.44542762313787587,
+    "ami": 0.615441805499844,
+    "ami_clustered": 0.7040968007089363
+   },
+   "knn_preserved": 0.09870712565413632,
+   "silhouette": 0.6436611413955688
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-hn4-excl",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "negative_selection_range": 0.25,
+    "exclude_graph_neighbors": true
+   },
+   "layout_time": 1.2776965405791998,
+   "cluster_time": 3.5173931270837784,
+   "n_layers": 5,
+   "layer_clusters": [
+    3491,
+    276,
+    130,
+    54,
+    13
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.07246085394812633,
+    "coverage": 0.6422822538907612,
+    "clusters": 130,
+    "ari_clustered": 0.37409591413177645,
+    "ami": 0.6068931784284989,
+    "ami_clustered": 0.7914905095734973
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.27372417119385184,
+    "coverage": 0.786168084143951,
+    "clusters": 13,
+    "ari_clustered": 0.43060485727167813,
+    "ami": 0.6124422224054665,
+    "ami_clustered": 0.6976579599937274
+   },
+   "knn_preserved": 0.09884422575700506,
+   "silhouette": 0.6254103779792786
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep1-hn16",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "negative_selection_range": 0.0625,
+    "exclude_graph_neighbors": false
+   },
+   "layout_time": 2.379441538825631,
+   "cluster_time": 3.666280623525381,
+   "n_layers": 6,
+   "layer_clusters": [
+    4772,
+    395,
+    176,
+    85,
+    26,
+    7
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.04131858008330655,
+    "coverage": 0.5579712212038844,
+    "clusters": 176,
+    "ari_clustered": 0.3267738614886154,
+    "ami": 0.557340745109136,
+    "ami_clustered": 0.7878474049524471
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.30547948000730474,
+    "coverage": 0.884501750282205,
+    "clusters": 7,
+    "ari_clustered": 0.31593242776487,
+    "ami": 0.6196887920860377,
+    "ami_clustered": 0.6273919465729725
+   },
+   "knn_preserved": 0.12599295695522503,
+   "silhouette": 0.5870308876037598
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep1-hn4",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "negative_selection_range": 0.25,
+    "exclude_graph_neighbors": false
+   },
+   "layout_time": 1.9723695404827595,
+   "cluster_time": 2.868914207443595,
+   "n_layers": 7,
+   "layer_clusters": [
+    4661,
+    617,
+    263,
+    121,
+    58,
+    26,
+    13
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.08725883633951238,
+    "coverage": 0.6798593253976339,
+    "clusters": 121,
+    "ari_clustered": 0.41138372092339864,
+    "ami": 0.6349908984909979,
+    "ami_clustered": 0.8035554454215882
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.3188346491951676,
+    "coverage": 0.7999258320462612,
+    "clusters": 13,
+    "ari_clustered": 0.4643127831361788,
+    "ami": 0.6348818232008986,
+    "ami_clustered": 0.7098610456608044
+   },
+   "knn_preserved": 0.10248218135287238,
+   "silhouette": 0.695855975151062
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep1-e100",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "n_epochs": 100
+   },
+   "layout_time": 2.923795999959111,
+   "cluster_time": 4.114609330892563,
+   "n_layers": 7,
+   "layer_clusters": [
+    5234,
+    796,
+    304,
+    133,
+    62,
+    21,
+    7
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.09023568770427927,
+    "coverage": 0.6557954920554712,
+    "clusters": 133,
+    "ari_clustered": 0.41934177440011444,
+    "ami": 0.630048013706181,
+    "ami_clustered": 0.8057501014805556
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.3528509666121954,
+    "coverage": 0.8476378321766664,
+    "clusters": 62,
+    "ari_clustered": 0.5690302889435901,
+    "ami": 0.7267181571766955,
+    "ami_clustered": 0.8175269249170027
+   },
+   "knn_preserved": 0.08958050861518417,
+   "silhouette": 0.6993952989578247
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep8-adam_alpha2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 1.428194247186184,
+   "cluster_time": 4.177153626456857,
+   "n_layers": 7,
+   "layer_clusters": [
+    3817,
+    866,
+    359,
+    166,
+    79,
+    29,
+    14
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.07704316894992108,
+    "coverage": 0.7057121549865724,
+    "clusters": 166,
+    "ari_clustered": 0.3143223251646082,
+    "ami": 0.6290111209140989,
+    "ami_clustered": 0.776705492701626
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.27392038295934956,
+    "coverage": 0.7495201496399594,
+    "clusters": 14,
+    "ari_clustered": 0.5093193599575594,
+    "ami": 0.6233712023348856,
+    "ami_clustered": 0.7310137286344149
+   },
+   "knn_preserved": 0.08569396811942322,
+   "silhouette": 0.7193811535835266
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "default-e200",
+   "params": {
+    "n_epochs": 200
+   },
+   "layout_time": 4.863009501248598,
+   "cluster_time": 4.113104749470949,
+   "n_layers": 5,
+   "layer_clusters": [
+    5569,
+    406,
+    185,
+    88,
+    38
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.09907340928411724,
+    "coverage": 0.6854463729018008,
+    "clusters": 88,
+    "ari_clustered": 0.435032045712586,
+    "ami": 0.6386643380266818,
+    "ami_clustered": 0.8031426237002471
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.14223626116078317,
+    "coverage": 0.6874595030747099,
+    "clusters": 38,
+    "ari_clustered": 0.5318845016120993,
+    "ami": 0.6321649321825638,
+    "ami_clustered": 0.7968082760737983
+   },
+   "knn_preserved": 0.10422052915400212,
+   "silhouette": 0.695716381072998
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-clip-rep4-e100",
+   "params": {
+    "repulsion_strength": 4.0,
+    "n_epochs": 100
+   },
+   "layout_time": 2.944358080625534,
+   "cluster_time": 3.848147500306368,
+   "n_layers": 7,
+   "layer_clusters": [
+    5210,
+    1755,
+    745,
+    295,
+    128,
+    59,
+    22
+   ],
+   "closest_layer": 4,
+   "closest": {
+    "ari": 0.09974152511227397,
+    "coverage": 0.729075060414281,
+    "clusters": 128,
+    "ari_clustered": 0.3503175984303444,
+    "ami": 0.649994698166817,
+    "ami_clustered": 0.7867588333633347
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.18253875009765208,
+    "coverage": 0.6863469837686286,
+    "clusters": 22,
+    "ari_clustered": 0.5622195999958728,
+    "ami": 0.6117938958047765,
+    "ami_clustered": 0.7688836845942326
+   },
+   "knn_preserved": 0.09668322540945193,
+   "silhouette": 0.7337888479232788
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep2-e100",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 3.335045248270035,
+   "cluster_time": 3.6665351670235395,
+   "n_layers": 6,
+   "layer_clusters": [
+    5140,
+    902,
+    339,
+    147,
+    47,
+    13
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.0823837938656088,
+    "coverage": 0.6750873103521348,
+    "clusters": 147,
+    "ari_clustered": 0.36620953184020016,
+    "ami": 0.6243659406842472,
+    "ami_clustered": 0.7921949817968702
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.31271101051133315,
+    "coverage": 0.8009405474573025,
+    "clusters": 47,
+    "ari_clustered": 0.5766751553790347,
+    "ami": 0.7014317387586281,
+    "ami_clustered": 0.8060651262156858
+   },
+   "knn_preserved": 0.09324262410179057,
+   "silhouette": 0.702716588973999
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 1.3431286662817001,
+   "cluster_time": 3.6754362490028143,
+   "n_layers": 6,
+   "layer_clusters": [
+    4164,
+    766,
+    309,
+    146,
+    64,
+    19
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.08135576081970936,
+    "coverage": 0.6391606795740641,
+    "clusters": 146,
+    "ari_clustered": 0.39203632325817805,
+    "ami": 0.6157543101020324,
+    "ami_clustered": 0.7961143336949373
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.3772363223399877,
+    "coverage": 0.8547204642424885,
+    "clusters": 64,
+    "ari_clustered": 0.5759835308409789,
+    "ami": 0.7298867235894108,
+    "ami_clustered": 0.8157382079500597
+   },
+   "knn_preserved": 0.08052375150126068,
+   "silhouette": 0.7207654118537903
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep1-adam_alpha2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 1.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 1.4292528331279755,
+   "cluster_time": 3.4280812926590443,
+   "n_layers": 7,
+   "layer_clusters": [
+    3874,
+    886,
+    337,
+    145,
+    68,
+    27,
+    7
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.07728694377979987,
+    "coverage": 0.6165476040083296,
+    "clusters": 145,
+    "ari_clustered": 0.4202196744405031,
+    "ami": 0.6054893226179034,
+    "ami_clustered": 0.8013843420589136
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.3766031359055659,
+    "coverage": 0.8242830770735444,
+    "clusters": 27,
+    "ari_clustered": 0.574723914189508,
+    "ami": 0.6942124500272642,
+    "ami_clustered": 0.7803008929739262
+   },
+   "knn_preserved": 0.07177204939329566,
+   "silhouette": 0.7292121052742004
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 1.343711707741022,
+   "cluster_time": 3.47393050044775,
+   "n_layers": 6,
+   "layer_clusters": [
+    3861,
+    859,
+    352,
+    145,
+    68,
+    23
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.08941954742882188,
+    "coverage": 0.6972602683901886,
+    "clusters": 145,
+    "ari_clustered": 0.3582182698836782,
+    "ami": 0.6354189481857271,
+    "ami_clustered": 0.7862183012101012
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.24684644769929576,
+    "coverage": 0.7210469906964044,
+    "clusters": 23,
+    "ari_clustered": 0.584812193954327,
+    "ami": 0.6388543014148688,
+    "ami_clustered": 0.7774158501459131
+   },
+   "knn_preserved": 0.07916963328778855,
+   "silhouette": 0.7318096160888672
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 2.5456064995378256,
+   "cluster_time": 3.9044819995760918,
+   "n_layers": 6,
+   "layer_clusters": [
+    4072,
+    975,
+    345,
+    155,
+    72,
+    32
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.07710766754461733,
+    "coverage": 0.6392544083068108,
+    "clusters": 155,
+    "ari_clustered": 0.39261415341679184,
+    "ami": 0.6153979704429172,
+    "ami_clustered": 0.796774816734144
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.40482375463504167,
+    "coverage": 0.8465416135197584,
+    "clusters": 32,
+    "ari_clustered": 0.5669589190383147,
+    "ami": 0.7063819785544205,
+    "ami_clustered": 0.777958327707762
+   },
+   "knn_preserved": 0.07419618879179006,
+   "silhouette": 0.7528961896896362
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 2.8878914173692465,
+   "cluster_time": 6.974030459299684,
+   "n_layers": 6,
+   "layer_clusters": [
+    3975,
+    699,
+    266,
+    125,
+    54,
+    19
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.10483171982562173,
+    "coverage": 0.728810174865214,
+    "clusters": 125,
+    "ari_clustered": 0.36630268829159535,
+    "ami": 0.6517350170367834,
+    "ami_clustered": 0.787226997793804
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.33495776885943185,
+    "coverage": 0.7919914910611315,
+    "clusters": 19,
+    "ari_clustered": 0.5480593521397387,
+    "ami": 0.656259328155628,
+    "ami_clustered": 0.7474202177018907
+   },
+   "knn_preserved": 0.07958704633983477,
+   "silhouette": 0.7420560717582703
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep8-e100",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0,
+    "n_epochs": 100
+   },
+   "layout_time": 3.772807875648141,
+   "cluster_time": 4.16560341604054,
+   "n_layers": 6,
+   "layer_clusters": [
+    5074,
+    626,
+    292,
+    134,
+    53,
+    20
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.10855613179439591,
+    "coverage": 0.7500010187905733,
+    "clusters": 134,
+    "ari_clustered": 0.3238713718652934,
+    "ami": 0.65959784547083,
+    "ami_clustered": 0.7806116620758644
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.30698962026382914,
+    "coverage": 0.7861762344685377,
+    "clusters": 20,
+    "ari_clustered": 0.5231619413115749,
+    "ami": 0.6552012875249229,
+    "ami_clustered": 0.7461172346470839
+   },
+   "knn_preserved": 0.10096651206277148,
+   "silhouette": 0.7194166779518127
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep8-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 3.6578510850667953,
+   "cluster_time": 4.207397414371371,
+   "n_layers": 5,
+   "layer_clusters": [
+    4015,
+    449,
+    189,
+    88,
+    37
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.1361686089461109,
+    "coverage": 0.7719579932270803,
+    "clusters": 88,
+    "ari_clustered": 0.3819062342870122,
+    "ami": 0.6694279675856025,
+    "ami_clustered": 0.7879387000206078
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.3359435262959087,
+    "coverage": 0.8322337187078476,
+    "clusters": 37,
+    "ari_clustered": 0.5078557553592375,
+    "ami": 0.6943034781801741,
+    "ami_clustered": 0.7705810450887931
+   },
+   "knn_preserved": 0.08608954994489798,
+   "silhouette": 0.711035430431366
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-adam_alpha2-hn4-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "adam_alpha": 2.0,
+    "negative_selection_range": 0.25,
+    "n_epochs": 100
+   },
+   "layout_time": 2.152279293164611,
+   "cluster_time": 5.096303541213274,
+   "n_layers": 5,
+   "layer_clusters": [
+    4228,
+    309,
+    153,
+    51,
+    13
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.06213785040470175,
+    "coverage": 0.6559707240340846,
+    "clusters": 153,
+    "ari_clustered": 0.33033126813085356,
+    "ami": 0.6116691435842768,
+    "ami_clustered": 0.7858194707765012
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.30729928427493264,
+    "coverage": 0.7739996495360427,
+    "clusters": 13,
+    "ari_clustered": 0.4950468933068566,
+    "ami": 0.6287433847384213,
+    "ami_clustered": 0.7159520708304292
+   },
+   "knn_preserved": 0.09959521995106312,
+   "silhouette": 0.6852642297744751
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "default-e100",
+   "params": {
+    "n_epochs": 100
+   },
+   "layout_time": 4.032923210412264,
+   "cluster_time": 4.842791084200144,
+   "n_layers": 7,
+   "layer_clusters": [
+    4999,
+    1111,
+    437,
+    200,
+    94,
+    35,
+    12
+   ],
+   "closest_layer": 4,
+   "closest": {
+    "ari": 0.10418642079432018,
+    "coverage": 0.7003451662462458,
+    "clusters": 94,
+    "ari_clustered": 0.4167380951466202,
+    "ami": 0.6410304856921755,
+    "ami_clustered": 0.7976970286314078
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.2750732181090302,
+    "coverage": 0.7655559132642458,
+    "clusters": 12,
+    "ari_clustered": 0.4525685113399553,
+    "ami": 0.615417536326727,
+    "ami_clustered": 0.7018643328209082
+   },
+   "knn_preserved": 0.10186159235220114,
+   "silhouette": 0.6754433512687683
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 0,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-adam_alpha2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 1.435127792879939,
+   "cluster_time": 4.556361749768257,
+   "n_layers": 7,
+   "layer_clusters": [
+    3837,
+    742,
+    297,
+    136,
+    62,
+    22,
+    4
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.08582659047326281,
+    "coverage": 0.6383741732514497,
+    "clusters": 136,
+    "ari_clustered": 0.40144587206667864,
+    "ami": 0.6190032147386506,
+    "ami_clustered": 0.7993119697057388
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.39245673679169596,
+    "coverage": 0.8587589500751868,
+    "clusters": 62,
+    "ari_clustered": 0.5709061078187099,
+    "ami": 0.7303853263076874,
+    "ami_clustered": 0.8121140036634708
+   },
+   "knn_preserved": 0.07483191410955084,
+   "silhouette": 0.7466024160385132
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "default-e100",
+   "params": {
+    "n_epochs": 100
+   },
+   "layout_time": 3.20570033416152,
+   "cluster_time": 5.377855706959963,
+   "n_layers": 6,
+   "layer_clusters": [
+    4948,
+    743,
+    292,
+    138,
+    64,
+    18
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.07476535158456078,
+    "coverage": 0.6581631613479006,
+    "clusters": 138,
+    "ari_clustered": 0.3641727019727033,
+    "ami": 0.6218084931296092,
+    "ami_clustered": 0.794780917312271
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.3016086162724015,
+    "coverage": 0.7832339672927474,
+    "clusters": 18,
+    "ari_clustered": 0.5140511731380694,
+    "ami": 0.6465684600540756,
+    "ami_clustered": 0.743271415097641
+   },
+   "knn_preserved": 0.10246995586599236,
+   "silhouette": 0.7057688236236572
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 1,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-adam_alpha2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 1.7666065841913223,
+   "cluster_time": 4.223899584263563,
+   "n_layers": 5,
+   "layer_clusters": [
+    3816,
+    803,
+    309,
+    132,
+    41
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.08998055273660711,
+    "coverage": 0.6597157981816626,
+    "clusters": 132,
+    "ari_clustered": 0.405660213132807,
+    "ami": 0.6295719267051919,
+    "ami_clustered": 0.8014064555646333
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.35472920265431956,
+    "coverage": 0.8302328140218184,
+    "clusters": 41,
+    "ari_clustered": 0.5495158203447905,
+    "ami": 0.7057162028386713,
+    "ami_clustered": 0.791470102438115
+   },
+   "knn_preserved": 0.07534247372830194,
+   "silhouette": 0.7367706894874573
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "default-e100",
+   "params": {
+    "n_epochs": 100
+   },
+   "layout_time": 2.86635141633451,
+   "cluster_time": 5.37303158454597,
+   "n_layers": 7,
+   "layer_clusters": [
+    5054,
+    1640,
+    621,
+    280,
+    113,
+    48,
+    19
+   ],
+   "closest_layer": 4,
+   "closest": {
+    "ari": 0.07940169252886937,
+    "coverage": 0.6653639731202295,
+    "clusters": 113,
+    "ari_clustered": 0.38318563071529854,
+    "ami": 0.6262336961284589,
+    "ami_clustered": 0.798527834366356
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.35075311727594466,
+    "coverage": 0.8252203644010123,
+    "clusters": 19,
+    "ari_clustered": 0.5044494984359645,
+    "ami": 0.6681741384298288,
+    "ami_clustered": 0.746978363296066
+   },
+   "knn_preserved": 0.10188866307314974,
+   "silhouette": 0.6944534182548523
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_droplet_pca512_y.npy",
+   "seed": 2,
+   "n": 245389,
+   "n_classes": 123,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-adam_alpha2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 2.5055301655083895,
+   "cluster_time": 4.360463667660952,
+   "n_layers": 6,
+   "layer_clusters": [
+    3885,
+    882,
+    303,
+    136,
+    64,
+    19
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.08935300760762876,
+    "coverage": 0.6382763693564096,
+    "clusters": 136,
+    "ari_clustered": 0.4157034712388262,
+    "ami": 0.620977863204771,
+    "ami_clustered": 0.8015029079211907
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.3939757816235711,
+    "coverage": 0.8607313286251626,
+    "clusters": 64,
+    "ari_clustered": 0.5761396811467299,
+    "ami": 0.7333435711660866,
+    "ami_clustered": 0.8143075659819022
+   },
+   "knn_preserved": 0.07512095954935691,
+   "silhouette": 0.7425273656845093
+  }
+ ],
+ "seed_agreement": [
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "default",
+   "ari": [
+    0.42874589186283557,
+    0.47145741887048126,
+    0.42874589186283557,
+    0.4382138267767879,
+    0.47145741887048126,
+    0.4382138267767879
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "momentum-clip-rep2",
+   "ari": [
+    0.44481902633560505,
+    0.4552495578568067,
+    0.44481902633560505,
+    0.4865786553411216,
+    0.4552495578568067,
+    0.4865786553411216
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "momentum-clip-rep4",
+   "ari": [
+    0.45806866149695247,
+    0.4070919088595901,
+    0.45806866149695247,
+    0.4226023358927967,
+    0.4070919088595901,
+    0.4226023358927967
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "momentum-clip-rep8",
+   "ari": [
+    0.40484502609107786,
+    0.37655471954834113,
+    0.40484502609107786,
+    0.34114991168233305,
+    0.3069640029032173,
+    0.34114991168233305
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "momentum-tanh-rep0.5",
+   "ari": [
+    0.387075705932944,
+    0.41182435381567295,
+    0.387075705932944,
+    0.4040364899214661,
+    0.41182435381567295,
+    0.4040364899214661
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "momentum-tanh-rep1",
+   "ari": [
+    0.477772193459487,
+    0.3663487970524272,
+    0.477772193459487,
+    0.4245872383361084,
+    0.27275334523155687,
+    0.4245872383361084
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "momentum-tanh-rep2",
+   "ari": [
+    0.45207227761204377,
+    0.44928789726788393,
+    0.45207227761204377,
+    0.45636462205287087,
+    0.44928789726788393,
+    0.45636462205287087
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "momentum-tanh-rep4",
+   "ari": [
+    0.48591527214027247,
+    0.47103293540762886,
+    0.48591527214027247,
+    0.47296427322541923,
+    0.47103293540762886,
+    0.47296427322541923
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "momentum-tanh-rep8",
+   "ari": [
+    0.4364703952540342,
+    0.44717408033486616,
+    0.4364703952540342,
+    0.466033256393378,
+    0.44717408033486616,
+    0.466033256393378
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "momentum-tanh-rep16",
+   "ari": [
+    0.3449404362001793,
+    0.3223300163720117,
+    0.32808405080180525,
+    0.45549711972047413,
+    0.3223300163720117,
+    0.45549711972047413
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "adam-tanh-rep0.5",
+   "ari": [
+    0.38795512774165886,
+    0.4425948096017466,
+    0.38795512774165886,
+    0.3873599447288167,
+    0.4425948096017466,
+    0.3873599447288167
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "adam-tanh-rep1",
+   "ari": [
+    0.3694464597850882,
+    0.4454552659507206,
+    0.3694464597850882,
+    0.3858619202075914,
+    0.4454552659507206,
+    0.3858619202075914
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "adam-tanh-rep2",
+   "ari": [
+    0.39280205785561645,
+    0.4454737503584663,
+    0.39280205785561645,
+    0.40747413182523023,
+    0.4454737503584663,
+    0.40747413182523023
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "adam-tanh-rep4",
+   "ari": [
+    0.3427642539234834,
+    0.3253543060273911,
+    0.3427642539234834,
+    0.3951220115131061,
+    0.3253543060273911,
+    0.3951220115131061
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "adam-tanh-rep8",
+   "ari": [
+    0.39079315579086876,
+    0.3920719351691248,
+    0.39079315579086876,
+    0.42486352421763485,
+    0.3920719351691248,
+    0.42486352421763485
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "adam-tanh-rep16",
+   "ari": [
+    0.351971776439072,
+    0.3457271389324102,
+    0.351971776439072,
+    0.3747296362182867,
+    0.3457271389324102,
+    0.3747296362182867
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "adam-tanh-rep1-adam_alpha2",
+   "ari": [
+    0.3605600400739632,
+    0.36536147090642584,
+    0.3605600400739632,
+    0.402628131214072,
+    0.36536147090642584,
+    0.402628131214072
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "adam-tanh-rep2-adam_alpha2",
+   "ari": [
+    0.4180710327011498,
+    0.4201224754800359,
+    0.4180710327011498,
+    0.4292829055429199,
+    0.4201224754800359,
+    0.4292829055429199
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "adam-tanh-rep4-adam_alpha2",
+   "ari": [
+    0.37965885201086036,
+    0.36896836580261344,
+    0.37965885201086036,
+    0.3867286912698055,
+    0.36896836580261344,
+    0.3867286912698055
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "adam-tanh-rep8-adam_alpha2",
+   "ari": [
+    0.3610043985680094,
+    0.3594297018077379,
+    0.3610043985680094,
+    0.36713982302335985,
+    0.3594297018077379,
+    0.36713982302335985
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "adam-tanh-rep1-adam_alpha2-hn16",
+   "ari": [
+    0.3935012174055366,
+    0.35543925057857506,
+    0.3935012174055366,
+    0.36585953012867856,
+    0.35543925057857506,
+    0.3204702896920989
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "adam-tanh-rep1-adam_alpha2-hn16-excl",
+   "ari": [
+    0.37113309939630545,
+    0.36662137330038036,
+    0.37113309939630545,
+    0.41924260337254743,
+    0.36662137330038036,
+    0.41924260337254743
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "adam-tanh-rep1-adam_alpha2-hn4",
+   "ari": [
+    0.4408526061891845,
+    0.4319918077365075,
+    0.4408526061891845,
+    0.40342251422919684,
+    0.3946882082167289,
+    0.40342251422919684
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "adam-tanh-rep1-adam_alpha2-hn4-excl",
+   "ari": [
+    0.4292723865756571,
+    0.45091309137659275,
+    0.4292723865756571,
+    0.42419303230527283,
+    0.45091309137659275,
+    0.42419303230527283
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "adam-tanh-rep4-adam_alpha2-hn16",
+   "ari": [
+    0.2994368023173814,
+    0.31176056601608887,
+    0.2994368023173814,
+    0.38044446895082856,
+    0.31176056601608887,
+    0.38044446895082856
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "adam-tanh-rep4-adam_alpha2-hn16-excl",
+   "ari": [
+    0.37594634653023923,
+    0.34836826783077746,
+    0.37594634653023923,
+    0.37001242567110815,
+    0.34836826783077746,
+    0.37001242567110815
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "adam-tanh-rep4-adam_alpha2-hn4",
+   "ari": [
+    0.40189884647715496,
+    0.396022537004853,
+    0.40189884647715496,
+    0.4133033348080698,
+    0.396022537004853,
+    0.4133033348080698
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "adam-tanh-rep4-adam_alpha2-hn4-excl",
+   "ari": [
+    0.41943504379153473,
+    0.38241407966780033,
+    0.41943504379153473,
+    0.37358412246712047,
+    0.38241407966780033,
+    0.37358412246712047
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "momentum-tanh-rep1-hn16",
+   "ari": [
+    0.4730955830249932,
+    0.49299798678243867,
+    0.43888248368735183,
+    0.49133023098746265,
+    0.4427222362942454,
+    0.49133023098746265
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "momentum-tanh-rep1-hn4",
+   "ari": [
+    0.5558698368947477,
+    0.5150602192493839,
+    0.5558698368947477,
+    0.4817475879337032,
+    0.5150602192493839,
+    0.4817475879337032
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "momentum-tanh-rep1-e100",
+   "ari": [
+    0.4880744018108825,
+    0.48210487688303394,
+    0.4880744018108825,
+    0.5404535016281707,
+    0.48210487688303394,
+    0.5404535016281707
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "adam-tanh-rep8-adam_alpha2-e100",
+   "ari": [
+    0.35437628691956274,
+    0.39251018380898184,
+    0.3681263460448435,
+    0.3348927771086229,
+    0.39251018380898184,
+    0.3278846706644073
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "default-e200",
+   "ari": [
+    0.5888021661682568,
+    0.46022012270574175,
+    0.5888021661682568,
+    0.46038776049263747,
+    0.46022012270574175,
+    0.3814049329110085
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "momentum-clip-rep4-e100",
+   "ari": [
+    0.5296555995339921,
+    0.5770242594291687,
+    0.5296555995339921,
+    0.5585482087649626,
+    0.5770242594291687,
+    0.5585482087649626
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "momentum-tanh-rep2-e100",
+   "ari": [
+    0.519397909849141,
+    0.5207740815371246,
+    0.519397909849141,
+    0.5389494628519956,
+    0.5207740815371246,
+    0.5389494628519956
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "adam-tanh-rep2-e100",
+   "ari": [
+    0.4554999932527722,
+    0.49369770333703744,
+    0.4554999932527722,
+    0.4443903188781643,
+    0.49369770333703744,
+    0.4443903188781643
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "adam-tanh-rep1-adam_alpha2-e100",
+   "ari": [
+    0.4731863370779391,
+    0.42654287007701186,
+    0.4731863370779391,
+    0.4502298621687611,
+    0.42654287007701186,
+    0.4502298621687611
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "adam-tanh-rep4-adam_alpha2-e100",
+   "ari": [
+    0.3191864667068276,
+    0.4447440026872775,
+    0.3191864667068276,
+    0.3392219074458203,
+    0.4447440026872775,
+    0.3392219074458203
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "adam-tanh-rep2-adam_alpha2-e200",
+   "ari": [
+    0.47173502749536816,
+    0.48685377159155996,
+    0.47173502749536816,
+    0.47182833182447825,
+    0.48685377159155996,
+    0.47182833182447825
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "adam-tanh-rep4-adam_alpha2-e200",
+   "ari": [
+    0.46383164601664273,
+    0.44251230062783375,
+    0.46383164601664273,
+    0.4736910585919867,
+    0.44251230062783375,
+    0.4736910585919867
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "momentum-tanh-rep8-e100",
+   "ari": [
+    0.4845425621586017,
+    0.5002268282881757,
+    0.4845425621586017,
+    0.46940096562842343,
+    0.5002268282881757,
+    0.46940096562842343
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "adam-tanh-rep8-adam_alpha2-e200",
+   "ari": [
+    0.41467554135399354,
+    0.40841609955519315,
+    0.41467554135399354,
+    0.4122460014254477,
+    0.44783764165305956,
+    0.5257111063327002
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "adam-tanh-rep2-adam_alpha2-hn4-e100",
+   "ari": [
+    0.463529032562968,
+    0.42780892171374724,
+    0.463529032562968,
+    0.48872158216187206,
+    0.42780892171374724,
+    0.48872158216187206
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "default-e100",
+   "ari": [
+    0.4354960885249534,
+    0.48906341577069323,
+    0.41974179409088247,
+    0.5201574685393872,
+    0.48906341577069323,
+    0.5201574685393872
+   ]
+  },
+  {
+   "dataset": "tms_droplet_pca512_X",
+   "config": "adam-tanh-rep2-adam_alpha2-e100",
+   "ari": [
+    0.48081277555659824,
+    0.5004280327607966,
+    0.48081277555659824,
+    0.4950803788813238,
+    0.5004280327607966,
+    0.4950803788813238
+   ]
+  }
+ ],
+ "notes": [
+  "default-e100 and adam-tanh-rep2-adam_alpha2-e100 rerun once (the original run listed them twice)"
+ ]
+}

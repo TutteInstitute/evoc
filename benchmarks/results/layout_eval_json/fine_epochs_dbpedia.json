@@ -1,0 +1,2284 @@
+{
+ "meta": {
+  "script": "layout_quality_eval.py",
+  "argv": [
+   "--datasets",
+   "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "--seeds",
+   "3",
+   "--stage",
+   "fine-epochs",
+   "--json",
+   "benchmarks/results/layout_eval_json/fine_epochs_dbpedia.json"
+  ],
+  "args": {
+   "datasets": [
+    "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy"
+   ],
+   "seeds": 3,
+   "order": "shuffled",
+   "n_threads": null,
+   "max_rows": null,
+   "data_dir": "~/.cache/evoc_bench",
+   "json": "benchmarks/results/layout_eval_json/fine_epochs_dbpedia.json",
+   "no_warmup": false,
+   "configs": null,
+   "names": null,
+   "node_embedding_dim": null,
+   "stage": [
+    "fine-epochs"
+   ]
+  },
+  "git": "5c348f1",
+  "time": "2026-12-06T18:34:04",
+  "platform": "macOS-26.5-arm64-arm-64bit",
+  "python": "3.12.13",
+  "numpy": "2.5.5",
+  "numba": "0.68.1",
+  "numba_threads": 12,
+  "cpu_count": 12
+ },
+ "params": {
+  "noise_level": 0.5,
+  "base_min_cluster_size": 5,
+  "base_n_clusters": null,
+  "approx_n_clusters": null,
+  "n_neighbors": 15,
+  "min_samples": 5,
+  "n_epochs": 50,
+  "node_embedding_init": "label_prop",
+  "symmetrize_graph": true,
+  "return_duplicates": false,
+  "node_embedding_dim": null,
+  "neighbor_scale": 1.0,
+  "random_state": null,
+  "reproducible_flag": true,
+  "min_similarity_threshold": 0.2,
+  "max_layers": 10,
+  "n_label_prop_iter": 20,
+  "prediction_data": false,
+  "node_embedding_kwds": null
+ },
+ "configs": [
+  {
+   "name": "default"
+  },
+  {
+   "name": "default-e100",
+   "n_epochs": 100
+  },
+  {
+   "name": "default-e200",
+   "n_epochs": 200
+  },
+  {
+   "name": "momentum-clip-rep4-e100",
+   "repulsion_strength": 4.0,
+   "n_epochs": 100
+  },
+  {
+   "name": "momentum-tanh-rep2-e100",
+   "optimizer": "momentum",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 2.0,
+   "n_epochs": 100
+  },
+  {
+   "name": "adam-tanh-rep2-e100",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 2.0,
+   "n_epochs": 100
+  },
+  {
+   "name": "adam-tanh-rep1-adam_alpha2-e100",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 1.0,
+   "adam_alpha": 2.0,
+   "n_epochs": 100
+  },
+  {
+   "name": "adam-tanh-rep2-adam_alpha2-e100",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 2.0,
+   "adam_alpha": 2.0,
+   "n_epochs": 100
+  },
+  {
+   "name": "adam-tanh-rep4-adam_alpha2-e100",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 4.0,
+   "adam_alpha": 2.0,
+   "n_epochs": 100
+  },
+  {
+   "name": "adam-tanh-rep2-adam_alpha2-e200",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 2.0,
+   "adam_alpha": 2.0,
+   "n_epochs": 200
+  },
+  {
+   "name": "adam-tanh-rep4-adam_alpha2-e200",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 4.0,
+   "adam_alpha": 2.0,
+   "n_epochs": 200
+  },
+  {
+   "name": "momentum-tanh-rep8-e100",
+   "optimizer": "momentum",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 8.0,
+   "n_epochs": 100
+  },
+  {
+   "name": "adam-tanh-rep8-adam_alpha2-e200",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 8.0,
+   "adam_alpha": 2.0,
+   "n_epochs": 200
+  },
+  {
+   "name": "adam-tanh-rep2-adam_alpha2-hn4-e100",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 2.0,
+   "adam_alpha": 2.0,
+   "negative_selection_range": 0.25,
+   "n_epochs": 100
+  }
+ ],
+ "skipped": [],
+ "runs": [
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 0,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "default",
+   "params": {},
+   "layout_time": 2.872616544365883,
+   "cluster_time": 7.778908709064126,
+   "n_layers": 6,
+   "layer_clusters": [
+    5407,
+    560,
+    236,
+    111,
+    38,
+    5
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.03056735024590066,
+    "coverage": 0.624532553243777,
+    "clusters": 236,
+    "ari_clustered": 0.7424684743529433,
+    "ami": 0.650091040779272,
+    "ami_clustered": 0.8851259216419516
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.07983902624049027,
+    "coverage": 0.7222144910715079,
+    "clusters": 38,
+    "ari_clustered": 0.32877465828177266,
+    "ami": 0.6245738470124458,
+    "ami_clustered": 0.7613888477951771
+   },
+   "knn_preserved": 0.1544178450561782,
+   "silhouette": 0.6919258832931519
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 0,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "default-e100",
+   "params": {
+    "n_epochs": 100
+   },
+   "layout_time": 5.195487959310412,
+   "cluster_time": 9.553387084975839,
+   "n_layers": 7,
+   "layer_clusters": [
+    5846,
+    1377,
+    567,
+    254,
+    118,
+    41,
+    7
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.03026278074084576,
+    "coverage": 0.6310583024169552,
+    "clusters": 254,
+    "ari_clustered": 0.7092538887071457,
+    "ami": 0.6490250409579441,
+    "ami_clustered": 0.877248824300418
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.08213130594270615,
+    "coverage": 0.7222825909948214,
+    "clusters": 41,
+    "ari_clustered": 0.33207564046781124,
+    "ami": 0.63410674350128,
+    "ami_clustered": 0.7667317169637251
+   },
+   "knn_preserved": 0.16472229401147886,
+   "silhouette": 0.6909469962120056
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 0,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "default-e200",
+   "params": {
+    "n_epochs": 200
+   },
+   "layout_time": 10.810810333117843,
+   "cluster_time": 8.019980791956186,
+   "n_layers": 7,
+   "layer_clusters": [
+    6107,
+    761,
+    312,
+    142,
+    68,
+    22,
+    7
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.02717253411316709,
+    "coverage": 0.6226346379896902,
+    "clusters": 312,
+    "ari_clustered": 0.6987982073590232,
+    "ami": 0.6412663483488474,
+    "ami_clustered": 0.8741186201218412
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.11162065446863549,
+    "coverage": 0.8060277314731198,
+    "clusters": 22,
+    "ari_clustered": 0.19036973993332532,
+    "ami": 0.6082195934547886,
+    "ami_clustered": 0.6825259950234986
+   },
+   "knn_preserved": 0.1711365877201034,
+   "silhouette": 0.6790814995765686
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 0,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "momentum-clip-rep4-e100",
+   "params": {
+    "repulsion_strength": 4.0,
+    "n_epochs": 100
+   },
+   "layout_time": 5.900667915120721,
+   "cluster_time": 7.022511163726449,
+   "n_layers": 7,
+   "layer_clusters": [
+    5981,
+    944,
+    389,
+    172,
+    60,
+    25,
+    7
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.07867703960981906,
+    "coverage": 0.7444772442625814,
+    "clusters": 172,
+    "ari_clustered": 0.6735477929700155,
+    "ami": 0.7069372960858034,
+    "ami_clustered": 0.856813673270079
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.12807398084417787,
+    "coverage": 0.789041241905732,
+    "clusters": 60,
+    "ari_clustered": 0.41307004298799244,
+    "ami": 0.6848426731991333,
+    "ami_clustered": 0.7876461070287516
+   },
+   "knn_preserved": 0.16278504153460852,
+   "silhouette": 0.7398409843444824
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 0,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep2-e100",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 6.035398416221142,
+   "cluster_time": 5.729754792526364,
+   "n_layers": 7,
+   "layer_clusters": [
+    6010,
+    707,
+    286,
+    130,
+    60,
+    26,
+    6
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.030073971985000184,
+    "coverage": 0.6259537690346688,
+    "clusters": 286,
+    "ari_clustered": 0.7327661713104267,
+    "ami": 0.6485134636882767,
+    "ami_clustered": 0.8807147071750419
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.1170739813138518,
+    "coverage": 0.7761999650617785,
+    "clusters": 60,
+    "ari_clustered": 0.41602907618609675,
+    "ami": 0.6832495826796645,
+    "ami_clustered": 0.8006414167049054
+   },
+   "knn_preserved": 0.15722305431962888,
+   "silhouette": 0.6926789283752441
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 0,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 2.508051835000515,
+   "cluster_time": 6.169881999492645,
+   "n_layers": 6,
+   "layer_clusters": [
+    4993,
+    634,
+    251,
+    114,
+    25,
+    8
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.029038658870239556,
+    "coverage": 0.6127927186377646,
+    "clusters": 251,
+    "ari_clustered": 0.7403995039972638,
+    "ami": 0.6426213975037507,
+    "ami_clustered": 0.8823880513508147
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.10339497118225821,
+    "coverage": 0.767566079132111,
+    "clusters": 25,
+    "ari_clustered": 0.2363297848033788,
+    "ami": 0.6201345463498394,
+    "ami_clustered": 0.7092299398013584
+   },
+   "knn_preserved": 0.13102953971642514,
+   "silhouette": 0.6985554099082947
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 0,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "adam-tanh-rep1-adam_alpha2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 1.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 2.926074793562293,
+   "cluster_time": 6.121516043320298,
+   "n_layers": 6,
+   "layer_clusters": [
+    4755,
+    367,
+    160,
+    71,
+    21,
+    8
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.04084468890025672,
+    "coverage": 0.6507421411208063,
+    "clusters": 160,
+    "ari_clustered": 0.5964258496902053,
+    "ami": 0.6548625671102807,
+    "ami_clustered": 0.8729527850678056
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.10142073499981766,
+    "coverage": 0.780475455899378,
+    "clusters": 21,
+    "ari_clustered": 0.19975881989545177,
+    "ami": 0.6034758644637763,
+    "ami_clustered": 0.6890583734856566
+   },
+   "knn_preserved": 0.11557170308602628,
+   "silhouette": 0.6885361075401306
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 0,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-adam_alpha2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 2.6006503738462925,
+   "cluster_time": 6.201528791338205,
+   "n_layers": 7,
+   "layer_clusters": [
+    4651,
+    1672,
+    543,
+    199,
+    91,
+    37,
+    7
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.03668351117928287,
+    "coverage": 0.6429372977358256,
+    "clusters": 199,
+    "ari_clustered": 0.7152022890010292,
+    "ami": 0.656124707325283,
+    "ami_clustered": 0.8725659397539784
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.12733328985853645,
+    "coverage": 0.797008932933419,
+    "clusters": 37,
+    "ari_clustered": 0.2975783121557413,
+    "ami": 0.6540185609937057,
+    "ami_clustered": 0.7423114540585796
+   },
+   "knn_preserved": 0.11795181655487987,
+   "silhouette": 0.7062819600105286
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 0,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 2.5492011681199074,
+   "cluster_time": 6.193311166018248,
+   "n_layers": 7,
+   "layer_clusters": [
+    4683,
+    635,
+    271,
+    126,
+    56,
+    21,
+    7
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.03918717477476045,
+    "coverage": 0.6648003339857108,
+    "clusters": 271,
+    "ari_clustered": 0.7013966641959533,
+    "ami": 0.664293297660716,
+    "ami_clustered": 0.8654204858025912
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.12163746553523032,
+    "coverage": 0.7830454877879073,
+    "clusters": 56,
+    "ari_clustered": 0.39351297909370825,
+    "ami": 0.67211956892274,
+    "ami_clustered": 0.773672255126258
+   },
+   "knn_preserved": 0.12280975207821086,
+   "silhouette": 0.7279275059700012
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 0,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 5.276667417958379,
+   "cluster_time": 5.323680417612195,
+   "n_layers": 7,
+   "layer_clusters": [
+    4790,
+    705,
+    284,
+    129,
+    49,
+    14,
+    4
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.029092610243358533,
+    "coverage": 0.6163161494526839,
+    "clusters": 284,
+    "ari_clustered": 0.7253479243965816,
+    "ami": 0.6413438862265195,
+    "ami_clustered": 0.8756979924978764
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.10960949464909323,
+    "coverage": 0.7636429313760034,
+    "clusters": 49,
+    "ari_clustered": 0.3824040642916046,
+    "ami": 0.6637903167415397,
+    "ami_clustered": 0.7711545638089509
+   },
+   "knn_preserved": 0.11581639753097595,
+   "silhouette": 0.7136412858963013
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 0,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 5.677069626748562,
+   "cluster_time": 4.792237123474479,
+   "n_layers": 7,
+   "layer_clusters": [
+    4688,
+    1122,
+    389,
+    169,
+    77,
+    27,
+    7
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.06938494582628997,
+    "coverage": 0.7289978356067851,
+    "clusters": 169,
+    "ari_clustered": 0.6668273947815614,
+    "ami": 0.6961433050427469,
+    "ami_clustered": 0.8542886375252933
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.11677708906600194,
+    "coverage": 0.7764694038888017,
+    "clusters": 77,
+    "ari_clustered": 0.4646184641461955,
+    "ami": 0.6923420068175418,
+    "ami_clustered": 0.8046888460440381
+   },
+   "knn_preserved": 0.12267883949271056,
+   "silhouette": 0.752446711063385
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 0,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep8-e100",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0,
+    "n_epochs": 100
+   },
+   "layout_time": 5.8976722080260515,
+   "cluster_time": 6.9117301646620035,
+   "n_layers": 7,
+   "layer_clusters": [
+    5971,
+    792,
+    348,
+    168,
+    72,
+    24,
+    5
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.11053203220690026,
+    "coverage": 0.7875193566629853,
+    "clusters": 168,
+    "ari_clustered": 0.648117821104094,
+    "ami": 0.7234122655989154,
+    "ami_clustered": 0.8467789313056835
+   },
+   "best_layer": 3,
+   "best": {
+    "ari": 0.11053203220690026,
+    "coverage": 0.7875193566629853,
+    "clusters": 168,
+    "ari_clustered": 0.648117821104094,
+    "ami": 0.7234122655989154,
+    "ami_clustered": 0.8467789313056835
+   },
+   "knn_preserved": 0.17055329707259156,
+   "silhouette": 0.7348809838294983
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 0,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "adam-tanh-rep8-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 5.172755001112819,
+   "cluster_time": 6.569732083007693,
+   "n_layers": 7,
+   "layer_clusters": [
+    4772,
+    869,
+    364,
+    174,
+    73,
+    34,
+    6
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.107994603003826,
+    "coverage": 0.7852987069897169,
+    "clusters": 174,
+    "ari_clustered": 0.6493039436481087,
+    "ami": 0.7186652234339718,
+    "ami_clustered": 0.8408152601565382
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.13866541734828347,
+    "coverage": 0.8128051542759349,
+    "clusters": 34,
+    "ari_clustered": 0.2716374152724573,
+    "ami": 0.6523980305515696,
+    "ami_clustered": 0.7179850696562146
+   },
+   "knn_preserved": 0.13377891550237653,
+   "silhouette": 0.7503798604011536
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 0,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-adam_alpha2-hn4-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "adam_alpha": 2.0,
+    "negative_selection_range": 0.25,
+    "n_epochs": 100
+   },
+   "layout_time": 3.95316612534225,
+   "cluster_time": 5.118453042581677,
+   "n_layers": 7,
+   "layer_clusters": [
+    5061,
+    1369,
+    495,
+    209,
+    93,
+    45,
+    12
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.04312639507404142,
+    "coverage": 0.6685724775640361,
+    "clusters": 209,
+    "ari_clustered": 0.7244977901782033,
+    "ami": 0.6724013607469461,
+    "ami_clustered": 0.8735832889484678
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.07346837869885234,
+    "coverage": 0.708126689544293,
+    "clusters": 45,
+    "ari_clustered": 0.36888530677111764,
+    "ami": 0.6276069944426051,
+    "ami_clustered": 0.7712587045895808
+   },
+   "knn_preserved": 0.14857732492503722,
+   "silhouette": 0.691641092300415
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 1,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "default",
+   "params": {},
+   "layout_time": 2.1273201685398817,
+   "cluster_time": 6.694034123793244,
+   "n_layers": 6,
+   "layer_clusters": [
+    5430,
+    737,
+    309,
+    146,
+    64,
+    13
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.02382200604868832,
+    "coverage": 0.6024148824980237,
+    "clusters": 309,
+    "ari_clustered": 0.7095407096287146,
+    "ami": 0.6281073694096744,
+    "ami_clustered": 0.8765819013166303
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.06232819317550986,
+    "coverage": 0.688339220522356,
+    "clusters": 64,
+    "ari_clustered": 0.4572981248287561,
+    "ami": 0.6420433291605688,
+    "ami_clustered": 0.8202860075631049
+   },
+   "knn_preserved": 0.1547152006219511,
+   "silhouette": 0.6775410175323486
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 1,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "default-e100",
+   "params": {
+    "n_epochs": 100
+   },
+   "layout_time": 4.265543332323432,
+   "cluster_time": 5.966821040958166,
+   "n_layers": 7,
+   "layer_clusters": [
+    5846,
+    564,
+    247,
+    111,
+    48,
+    14,
+    4
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.03432024440017965,
+    "coverage": 0.6423658505532378,
+    "clusters": 247,
+    "ari_clustered": 0.7261529291052526,
+    "ami": 0.6580738723471343,
+    "ami_clustered": 0.87828674026828
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.08146142116237519,
+    "coverage": 0.7197155199725231,
+    "clusters": 48,
+    "ari_clustered": 0.39180677172402223,
+    "ami": 0.6469079002170737,
+    "ami_clustered": 0.7894335891660541
+   },
+   "knn_preserved": 0.1649490117685973,
+   "silhouette": 0.6904004812240601
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 1,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "default-e200",
+   "params": {
+    "n_epochs": 200
+   },
+   "layout_time": 9.463144874200225,
+   "cluster_time": 5.523326084017754,
+   "n_layers": 8,
+   "layer_clusters": [
+    6238,
+    1358,
+    485,
+    216,
+    95,
+    41,
+    10,
+    4
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.04263311933464419,
+    "coverage": 0.6679625391204451,
+    "clusters": 216,
+    "ari_clustered": 0.726568154408843,
+    "ami": 0.6760925286794851,
+    "ami_clustered": 0.8798960115555794
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.09562100908044978,
+    "coverage": 0.7480539706696591,
+    "clusters": 41,
+    "ari_clustered": 0.3311224873551728,
+    "ami": 0.6439569006659884,
+    "ami_clustered": 0.7653057114571514
+   },
+   "knn_preserved": 0.16966313378927853,
+   "silhouette": 0.6902111172676086
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 1,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "momentum-clip-rep4-e100",
+   "params": {
+    "repulsion_strength": 4.0,
+    "n_epochs": 100
+   },
+   "layout_time": 4.407415792346001,
+   "cluster_time": 4.636155415326357,
+   "n_layers": 7,
+   "layer_clusters": [
+    5927,
+    839,
+    373,
+    163,
+    66,
+    32,
+    9
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.07700255272155825,
+    "coverage": 0.7374392652314361,
+    "clusters": 163,
+    "ari_clustered": 0.6816988198627686,
+    "ami": 0.7070732298804112,
+    "ami_clustered": 0.8603672425786911
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.10609259198779498,
+    "coverage": 0.7705239844969044,
+    "clusters": 32,
+    "ari_clustered": 0.28540733891804104,
+    "ami": 0.63002041753612,
+    "ami_clustered": 0.7236112863651286
+   },
+   "knn_preserved": 0.1630690732023418,
+   "silhouette": 0.7514731884002686
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 1,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep2-e100",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 5.6763139590620995,
+   "cluster_time": 6.3812119998037815,
+   "n_layers": 8,
+   "layer_clusters": [
+    5864,
+    1251,
+    524,
+    239,
+    107,
+    47,
+    22,
+    7
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.0320399174029872,
+    "coverage": 0.6312922108492061,
+    "clusters": 239,
+    "ari_clustered": 0.7197137094475455,
+    "ami": 0.6520418192026356,
+    "ami_clustered": 0.8783034451158008
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.10232766228679581,
+    "coverage": 0.754550111180527,
+    "clusters": 47,
+    "ari_clustered": 0.37137872287966645,
+    "ami": 0.6589869172938141,
+    "ami_clustered": 0.7733600375785595
+   },
+   "knn_preserved": 0.1560581649481658,
+   "silhouette": 0.6997986435890198
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 1,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 2.984033042564988,
+   "cluster_time": 7.074013372883201,
+   "n_layers": 7,
+   "layer_clusters": [
+    4962,
+    582,
+    241,
+    107,
+    40,
+    15,
+    7
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.033394251007832526,
+    "coverage": 0.6363641747029511,
+    "clusters": 241,
+    "ari_clustered": 0.715405684479697,
+    "ami": 0.6507744421215684,
+    "ami_clustered": 0.8736955976581604
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.1173113707029358,
+    "coverage": 0.7813489114375302,
+    "clusters": 40,
+    "ari_clustered": 0.3081747345359255,
+    "ami": 0.6553470761217884,
+    "ami_clustered": 0.7541987266366609
+   },
+   "knn_preserved": 0.1310978511301838,
+   "silhouette": 0.6813923716545105
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 1,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "adam-tanh-rep1-adam_alpha2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 1.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 2.9259334169328213,
+   "cluster_time": 6.640380248427391,
+   "n_layers": 7,
+   "layer_clusters": [
+    4848,
+    516,
+    215,
+    88,
+    36,
+    14,
+    4
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.027418744205909153,
+    "coverage": 0.6001942328247553,
+    "clusters": 215,
+    "ari_clustered": 0.7406191431575984,
+    "ami": 0.6345345782389499,
+    "ami_clustered": 0.8842789872573996
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.12191385378879212,
+    "coverage": 0.7928252289489813,
+    "clusters": 36,
+    "ari_clustered": 0.2800788731996131,
+    "ami": 0.6511756646433529,
+    "ami_clustered": 0.7462929305080398
+   },
+   "knn_preserved": 0.11503007605619386,
+   "silhouette": 0.6732804775238037
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 1,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-adam_alpha2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 3.1122710406780243,
+   "cluster_time": 6.7937488332390785,
+   "n_layers": 7,
+   "layer_clusters": [
+    4668,
+    629,
+    249,
+    117,
+    49,
+    16,
+    8
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.031230231478108852,
+    "coverage": 0.6273749848255605,
+    "clusters": 249,
+    "ari_clustered": 0.723621791324252,
+    "ami": 0.6463201594607282,
+    "ami_clustered": 0.8766487508807689
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.11485515667115344,
+    "coverage": 0.7730851337867406,
+    "clusters": 49,
+    "ari_clustered": 0.3691784047539956,
+    "ami": 0.6668096996959079,
+    "ami_clustered": 0.7740731679541639
+   },
+   "knn_preserved": 0.11754977321879574,
+   "silhouette": 0.7056523561477661
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 1,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 2.6406771261245012,
+   "cluster_time": 6.875517418608069,
+   "n_layers": 7,
+   "layer_clusters": [
+    4658,
+    771,
+    298,
+    136,
+    60,
+    22,
+    10
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.03785173580753062,
+    "coverage": 0.6627070015603765,
+    "clusters": 298,
+    "ari_clustered": 0.6968257438043004,
+    "ami": 0.6612727326834485,
+    "ami_clustered": 0.8645298686352412
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.12660968840114784,
+    "coverage": 0.7885023642516855,
+    "clusters": 60,
+    "ari_clustered": 0.40935133258067247,
+    "ami": 0.6827514350058187,
+    "ami_clustered": 0.7856749375835249
+   },
+   "knn_preserved": 0.1225373523849566,
+   "silhouette": 0.7116060853004456
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 1,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 5.919000376015902,
+   "cluster_time": 7.0995940417051315,
+   "n_layers": 7,
+   "layer_clusters": [
+    4769,
+    574,
+    252,
+    104,
+    47,
+    20,
+    4
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.034518935729048586,
+    "coverage": 0.643227462626466,
+    "clusters": 252,
+    "ari_clustered": 0.7084341777340575,
+    "ami": 0.6535778010163663,
+    "ami_clustered": 0.8702005786612494
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.11397045471867638,
+    "coverage": 0.7702900760646535,
+    "clusters": 47,
+    "ari_clustered": 0.3588495993781349,
+    "ami": 0.6628965861094207,
+    "ami_clustered": 0.7618804243207161
+   },
+   "knn_preserved": 0.11427230579149665,
+   "silhouette": 0.7124376893043518
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 1,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 5.6130782924592495,
+   "cluster_time": 6.616872126236558,
+   "n_layers": 7,
+   "layer_clusters": [
+    4722,
+    709,
+    310,
+    140,
+    66,
+    18,
+    6
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.036592298698639295,
+    "coverage": 0.6606580821285075,
+    "clusters": 310,
+    "ari_clustered": 0.6937021210399726,
+    "ami": 0.6582161771616971,
+    "ami_clustered": 0.8609095761521598
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.14222662675676592,
+    "coverage": 0.8027204438930654,
+    "clusters": 66,
+    "ari_clustered": 0.4308706465425734,
+    "ami": 0.6950274022865637,
+    "ami_clustered": 0.7903840472175637
+   },
+   "knn_preserved": 0.12128723236412903,
+   "silhouette": 0.730930507183075
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 1,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep8-e100",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0,
+    "n_epochs": 100
+   },
+   "layout_time": 5.478511834517121,
+   "cluster_time": 5.387954875826836,
+   "n_layers": 7,
+   "layer_clusters": [
+    5968,
+    670,
+    310,
+    141,
+    60,
+    25,
+    6
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.04808546149235858,
+    "coverage": 0.7007215631005007,
+    "clusters": 310,
+    "ari_clustered": 0.6768171226499287,
+    "ami": 0.6805005294210177,
+    "ami_clustered": 0.8580658651182479
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.09850285523802034,
+    "coverage": 0.7469969414251834,
+    "clusters": 60,
+    "ari_clustered": 0.4402480345391614,
+    "ami": 0.6712096019063877,
+    "ami_clustered": 0.7933692256891367
+   },
+   "knn_preserved": 0.17106510394966865,
+   "silhouette": 0.7298732995986938
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 1,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "adam-tanh-rep8-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 5.191450666636229,
+   "cluster_time": 6.1008404567837715,
+   "n_layers": 7,
+   "layer_clusters": [
+    4751,
+    1246,
+    397,
+    179,
+    66,
+    19,
+    9
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.10639011636285943,
+    "coverage": 0.7842742472737824,
+    "clusters": 179,
+    "ari_clustered": 0.6493935402189577,
+    "ami": 0.7209907866294958,
+    "ami_clustered": 0.8439471951987219
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.13667703783047924,
+    "coverage": 0.7951228611442563,
+    "clusters": 66,
+    "ari_clustered": 0.4287489851222674,
+    "ami": 0.6945457188368694,
+    "ami_clustered": 0.7902161909782895
+   },
+   "knn_preserved": 0.1328350336460149,
+   "silhouette": 0.7592144012451172
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 1,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-adam_alpha2-hn4-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "adam_alpha": 2.0,
+    "negative_selection_range": 0.25,
+    "n_epochs": 100
+   },
+   "layout_time": 3.9559809155762196,
+   "cluster_time": 5.359130334109068,
+   "n_layers": 6,
+   "layer_clusters": [
+    5038,
+    1032,
+    335,
+    153,
+    62,
+    15
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.05422992221533983,
+    "coverage": 0.6916672341660276,
+    "clusters": 153,
+    "ari_clustered": 0.690747069650503,
+    "ami": 0.6814333305372299,
+    "ami_clustered": 0.866146075371622
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.07186092245591724,
+    "coverage": 0.7069660299817314,
+    "clusters": 62,
+    "ari_clustered": 0.44277478801060927,
+    "ami": 0.6478119551322308,
+    "ami_clustered": 0.8080484756240114
+   },
+   "knn_preserved": 0.14910858892306106,
+   "silhouette": 0.6644164323806763
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 2,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "default",
+   "params": {},
+   "layout_time": 2.327425707131624,
+   "cluster_time": 5.996813248842955,
+   "n_layers": 6,
+   "layer_clusters": [
+    5442,
+    590,
+    239,
+    104,
+    27,
+    10
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.031931373454101686,
+    "coverage": 0.6350525109626072,
+    "clusters": 239,
+    "ari_clustered": 0.7206848895869267,
+    "ami": 0.6521927693548483,
+    "ami_clustered": 0.8800513978449901
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.09498291006483388,
+    "coverage": 0.7744204844569327,
+    "clusters": 27,
+    "ari_clustered": 0.19633201666279626,
+    "ami": 0.6076663000097174,
+    "ami_clustered": 0.7093759220734639
+   },
+   "knn_preserved": 0.15465407988332494,
+   "silhouette": 0.6719709038734436
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 2,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "default-e100",
+   "params": {
+    "n_epochs": 100
+   },
+   "layout_time": 4.797607125714421,
+   "cluster_time": 5.833670416846871,
+   "n_layers": 7,
+   "layer_clusters": [
+    5891,
+    915,
+    331,
+    135,
+    46,
+    14,
+    5
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.024302399117939768,
+    "coverage": 0.6066163516798475,
+    "clusters": 331,
+    "ari_clustered": 0.6960462834618499,
+    "ami": 0.6285443067067265,
+    "ami_clustered": 0.8689926067122828
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.09841676789269617,
+    "coverage": 0.7540556465199458,
+    "clusters": 46,
+    "ari_clustered": 0.3514828545717741,
+    "ami": 0.6529384544769269,
+    "ami_clustered": 0.7769719804526056
+   },
+   "knn_preserved": 0.16426314825522498,
+   "silhouette": 0.6844865679740906
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 2,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "default-e200",
+   "params": {
+    "n_epochs": 200
+   },
+   "layout_time": 8.797199916094542,
+   "cluster_time": 6.260540414601564,
+   "n_layers": 8,
+   "layer_clusters": [
+    6091,
+    747,
+    312,
+    138,
+    60,
+    28,
+    12,
+    5
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.023464294808540925,
+    "coverage": 0.601366735852241,
+    "clusters": 312,
+    "ari_clustered": 0.7057103011323093,
+    "ami": 0.627634435845077,
+    "ami_clustered": 0.8734587470069005
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.10665732902693285,
+    "coverage": 0.7750866793589133,
+    "clusters": 28,
+    "ari_clustered": 0.25350621687630126,
+    "ami": 0.6240470671963114,
+    "ami_clustered": 0.7217829494001009
+   },
+   "knn_preserved": 0.17038241279297242,
+   "silhouette": 0.6904330849647522
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 2,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "momentum-clip-rep4-e100",
+   "params": {
+    "repulsion_strength": 4.0,
+    "n_epochs": 100
+   },
+   "layout_time": 4.925780789926648,
+   "cluster_time": 7.086935501545668,
+   "n_layers": 6,
+   "layer_clusters": [
+    5933,
+    630,
+    270,
+    127,
+    54,
+    9
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.05102241677579111,
+    "coverage": 0.7016927272242768,
+    "clusters": 270,
+    "ari_clustered": 0.6911838327284636,
+    "ami": 0.6872758204838922,
+    "ami_clustered": 0.8639587070454876
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.1152003740036493,
+    "coverage": 0.7708023059226207,
+    "clusters": 54,
+    "ari_clustered": 0.41740647744092335,
+    "ami": 0.6716799937016783,
+    "ami_clustered": 0.7782924968449393
+   },
+   "knn_preserved": 0.16155670502962347,
+   "silhouette": 0.7377116680145264
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 2,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep2-e100",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 6.071907456964254,
+   "cluster_time": 6.556954000145197,
+   "n_layers": 8,
+   "layer_clusters": [
+    5957,
+    1052,
+    440,
+    200,
+    91,
+    32,
+    14,
+    6
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.0423301016437701,
+    "coverage": 0.6633080574052744,
+    "clusters": 200,
+    "ari_clustered": 0.7165812939229722,
+    "ami": 0.6722073348329103,
+    "ami_clustered": 0.8776750591979097
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.11941802760745217,
+    "coverage": 0.7900449755580493,
+    "clusters": 32,
+    "ari_clustered": 0.26883244913332643,
+    "ami": 0.6431164898145207,
+    "ami_clustered": 0.7310534849942524
+   },
+   "knn_preserved": 0.15778350399907282,
+   "silhouette": 0.7047981023788452
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 2,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 2.8784722089767456,
+   "cluster_time": 6.310527956113219,
+   "n_layers": 7,
+   "layer_clusters": [
+    4981,
+    461,
+    205,
+    91,
+    28,
+    12,
+    5
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.03680653680075066,
+    "coverage": 0.6443999656539517,
+    "clusters": 205,
+    "ari_clustered": 0.7186341443111952,
+    "ami": 0.6587334041090694,
+    "ami_clustered": 0.8762963498985642
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.1170174085455938,
+    "coverage": 0.7906253053393301,
+    "clusters": 28,
+    "ari_clustered": 0.24458914127873876,
+    "ami": 0.6330460848885231,
+    "ami_clustered": 0.7167372295977441
+   },
+   "knn_preserved": 0.13163651729378517,
+   "silhouette": 0.692801296710968
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 2,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "adam-tanh-rep1-adam_alpha2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 1.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 3.1514961272478104,
+   "cluster_time": 6.344694081693888,
+   "n_layers": 6,
+   "layer_clusters": [
+    4813,
+    466,
+    200,
+    89,
+    28,
+    12
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.03436713714248822,
+    "coverage": 0.6337408472222633,
+    "clusters": 200,
+    "ari_clustered": 0.6452194091671342,
+    "ami": 0.6500848990518633,
+    "ami_clustered": 0.881855926798974
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.1422602136334748,
+    "coverage": 0.8316954808298715,
+    "clusters": 28,
+    "ari_clustered": 0.24034246077785992,
+    "ami": 0.6441212816186999,
+    "ami_clustered": 0.7173404800889899
+   },
+   "knn_preserved": 0.11633920191119686,
+   "silhouette": 0.673305094242096
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 2,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-adam_alpha2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 2.5908356234431267,
+   "cluster_time": 6.787696041166782,
+   "n_layers": 7,
+   "layer_clusters": [
+    4692,
+    766,
+    292,
+    130,
+    33,
+    15,
+    5
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.02878422056660298,
+    "coverage": 0.6194931589185733,
+    "clusters": 292,
+    "ari_clustered": 0.7188617764550524,
+    "ami": 0.6404845836811196,
+    "ami_clustered": 0.8725524885981998
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.12683421033530007,
+    "coverage": 0.8007573895818961,
+    "clusters": 33,
+    "ari_clustered": 0.2713357906508787,
+    "ami": 0.6465072098390797,
+    "ami_clustered": 0.7291709134221835
+   },
+   "knn_preserved": 0.11869626292153747,
+   "silhouette": 0.6951403617858887
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 2,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 2.7585031669586897,
+   "cluster_time": 5.356175290420651,
+   "n_layers": 6,
+   "layer_clusters": [
+    4644,
+    323,
+    136,
+    57,
+    27,
+    4
+   ],
+   "closest_layer": 1,
+   "closest": {
+    "ari": 0.03309385536860587,
+    "coverage": 0.6467982673010816,
+    "clusters": 323,
+    "ari_clustered": 0.7008279497934666,
+    "ami": 0.6500669366399889,
+    "ami_clustered": 0.8617850297781975
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.11692903013613566,
+    "coverage": 0.7941013622945529,
+    "clusters": 27,
+    "ari_clustered": 0.22996662202551343,
+    "ami": 0.626049958626609,
+    "ami_clustered": 0.6954116775120411
+   },
+   "knn_preserved": 0.12335137910804328,
+   "silhouette": 0.7158450484275818
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 2,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 6.0330404583364725,
+   "cluster_time": 6.515253042802215,
+   "n_layers": 7,
+   "layer_clusters": [
+    4774,
+    580,
+    224,
+    108,
+    33,
+    13,
+    4
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.0342768212498534,
+    "coverage": 0.6365862396702779,
+    "clusters": 224,
+    "ari_clustered": 0.7135169207238744,
+    "ami": 0.6528096581461015,
+    "ami_clustered": 0.8734468389953165
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.12409397821013467,
+    "coverage": 0.7971244067164289,
+    "clusters": 33,
+    "ari_clustered": 0.26842279026910254,
+    "ami": 0.6471911870310016,
+    "ami_clustered": 0.7262856065793403
+   },
+   "knn_preserved": 0.11560406112412247,
+   "silhouette": 0.7169507145881653
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 2,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 5.668942499905825,
+   "cluster_time": 7.562626417726278,
+   "n_layers": 8,
+   "layer_clusters": [
+    4781,
+    1130,
+    344,
+    150,
+    64,
+    24,
+    5,
+    2
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.06938475842726084,
+    "coverage": 0.7215749439656066,
+    "clusters": 150,
+    "ari_clustered": 0.6639474960852265,
+    "ami": 0.6937535940597728,
+    "ami_clustered": 0.8535592197255023
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.14703725313021507,
+    "coverage": 0.8086717850174246,
+    "clusters": 64,
+    "ari_clustered": 0.4158871991912769,
+    "ami": 0.6942507438221983,
+    "ami_clustered": 0.7852352030035745
+   },
+   "knn_preserved": 0.12217422329076595,
+   "silhouette": 0.7428911328315735
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 2,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep8-e100",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0,
+    "n_epochs": 100
+   },
+   "layout_time": 5.792149791494012,
+   "cluster_time": 7.053007749840617,
+   "n_layers": 6,
+   "layer_clusters": [
+    6021,
+    795,
+    325,
+    151,
+    25,
+    9
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.1065103704198869,
+    "coverage": 0.7806827165355497,
+    "clusters": 151,
+    "ari_clustered": 0.6422899542445529,
+    "ami": 0.7173863681464606,
+    "ami_clustered": 0.8439335469455875
+   },
+   "best_layer": 3,
+   "best": {
+    "ari": 0.1065103704198869,
+    "coverage": 0.7806827165355497,
+    "clusters": 151,
+    "ari_clustered": 0.6422899542445529,
+    "ami": 0.7173863681464606,
+    "ami_clustered": 0.8439335469455875
+   },
+   "knn_preserved": 0.1705302446140786,
+   "silhouette": 0.7295753359794617
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 2,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "adam-tanh-rep8-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 5.074057957157493,
+   "cluster_time": 5.427569041028619,
+   "n_layers": 6,
+   "layer_clusters": [
+    4836,
+    941,
+    382,
+    169,
+    26,
+    8
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.11637801770291134,
+    "coverage": 0.7924995336635686,
+    "clusters": 169,
+    "ari_clustered": 0.6436244382000479,
+    "ami": 0.7224704585857777,
+    "ami_clustered": 0.8402842243987357
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.11661671984291662,
+    "coverage": 0.7888191769384051,
+    "clusters": 26,
+    "ari_clustered": 0.2292822068464774,
+    "ami": 0.6306663486609358,
+    "ami_clustered": 0.6988295776512239
+   },
+   "knn_preserved": 0.13326055242150214,
+   "silhouette": 0.7380154728889465
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_X.npy:/Users/leland/.cache/evoc_bench/embeddings/dbpedia_minilml6v2_y.npy",
+   "seed": 2,
+   "n": 337739,
+   "n_classes": 219,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-adam_alpha2-hn4-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "adam_alpha": 2.0,
+    "negative_selection_range": 0.25,
+    "n_epochs": 100
+   },
+   "layout_time": 3.9598099160939455,
+   "cluster_time": 6.242158165201545,
+   "n_layers": 7,
+   "layer_clusters": [
+    5075,
+    888,
+    372,
+    167,
+    78,
+    16,
+    6
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.049156819629652175,
+    "coverage": 0.6830333482363601,
+    "clusters": 167,
+    "ari_clustered": 0.7023027300243064,
+    "ami": 0.6750559247766555,
+    "ami_clustered": 0.8677236858160182
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.07673513103082964,
+    "coverage": 0.7220338782314154,
+    "clusters": 78,
+    "ari_clustered": 0.4820370492359313,
+    "ami": 0.6668223075646517,
+    "ami_clustered": 0.8237515517377457
+   },
+   "knn_preserved": 0.14883195942090532,
+   "silhouette": 0.6754476428031921
+  }
+ ],
+ "seed_agreement": [
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "config": "default",
+   "ari": [
+    0.45800425412731577,
+    0.5052475853325664,
+    0.45800425412731577,
+    0.45442670678782826,
+    0.5052475853325664,
+    0.45442670678782826
+   ]
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "config": "default-e100",
+   "ari": [
+    0.49914387460504106,
+    0.4732172661574767,
+    0.49914387460504106,
+    0.43593462544994255,
+    0.4732172661574767,
+    0.43593462544994255
+   ]
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "config": "default-e200",
+   "ari": [
+    0.47037168391331363,
+    0.5443035331707693,
+    0.47037168391331363,
+    0.43985746273842957,
+    0.5443035331707693,
+    0.43985746273842957
+   ]
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "config": "momentum-clip-rep4-e100",
+   "ari": [
+    0.5445976790619114,
+    0.4564777265969857,
+    0.5445976790619114,
+    0.4813703868009647,
+    0.4326074613688421,
+    0.4354443400656418
+   ]
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "config": "momentum-tanh-rep2-e100",
+   "ari": [
+    0.5208787187794507,
+    0.48986177889943283,
+    0.5208787187794507,
+    0.500941452407271,
+    0.48986177889943283,
+    0.500941452407271
+   ]
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "config": "adam-tanh-rep2-e100",
+   "ari": [
+    0.515241254870961,
+    0.4770040720044181,
+    0.515241254870961,
+    0.48664124796324176,
+    0.4770040720044181,
+    0.48664124796324176
+   ]
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "config": "adam-tanh-rep1-adam_alpha2-e100",
+   "ari": [
+    0.41095214411569925,
+    0.4740731991420017,
+    0.41095214411569925,
+    0.44848790757150103,
+    0.4740731991420017,
+    0.44848790757150103
+   ]
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "config": "adam-tanh-rep2-adam_alpha2-e100",
+   "ari": [
+    0.46819224481246424,
+    0.42368405281400634,
+    0.46819224481246424,
+    0.4529786920956388,
+    0.42368405281400634,
+    0.4529786920956388
+   ]
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "config": "adam-tanh-rep4-adam_alpha2-e100",
+   "ari": [
+    0.4298261749406546,
+    0.3951018659242208,
+    0.4298261749406546,
+    0.4125457228104899,
+    0.3951018659242208,
+    0.4125457228104899
+   ]
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "config": "adam-tanh-rep2-adam_alpha2-e200",
+   "ari": [
+    0.45939930422621494,
+    0.4586292097920667,
+    0.45939930422621494,
+    0.46224503283104446,
+    0.4586292097920667,
+    0.46224503283104446
+   ]
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "config": "adam-tanh-rep4-adam_alpha2-e200",
+   "ari": [
+    0.4366965725623744,
+    0.47985227106870953,
+    0.385878201433416,
+    0.3873235634741816,
+    0.47985227106870953,
+    0.4772711952992469
+   ]
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "config": "momentum-tanh-rep8-e100",
+   "ari": [
+    0.47305664449851564,
+    0.5149844307922417,
+    0.43832371341962073,
+    0.42061971215890304,
+    0.5149844307922417,
+    0.49391846949734275
+   ]
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "config": "adam-tanh-rep8-adam_alpha2-e200",
+   "ari": [
+    0.4730817714669415,
+    0.4914217770350931,
+    0.4730817714669415,
+    0.4527677133608782,
+    0.4914217770350931,
+    0.4527677133608782
+   ]
+  },
+  {
+   "dataset": "dbpedia_minilml6v2_X",
+   "config": "adam-tanh-rep2-adam_alpha2-hn4-e100",
+   "ari": [
+    0.46725467649685337,
+    0.4710075362327051,
+    0.46725467649685337,
+    0.5455412270774134,
+    0.4710075362327051,
+    0.5455412270774134
+   ]
+  }
+ ]
+}

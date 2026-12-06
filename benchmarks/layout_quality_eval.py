@@ -175,6 +175,64 @@ STAGES["epochs"] = [
     {"name": "adam-tanh-rep2-adam_alpha2-e100", **ADAM_TANH, "repulsion_strength": 2.0,
      "adam_alpha": 2.0, "n_epochs": 100},
 ]
+# Grid for fine-grained sets (many classes; benchmarks/make_finegrained_sets.py):
+# repulsion strength with each optimizer / cap, Adam's step size, hard
+# negatives at low and high strength, and 100 epochs
+STAGES["fine"] = (
+    _strength_grid("momentum-clip", (2, 4, 8), optimizer="momentum", gradient_cap="clip")
+    + _strength_grid("momentum-tanh", optimizer="momentum", gradient_cap="tanh")
+    + _strength_grid("adam-tanh", optimizer="adam", gradient_cap="tanh")
+    + [
+        {"name": f"adam-tanh-rep{r:g}-adam_alpha2", **ADAM_TANH,
+         "repulsion_strength": float(r), "adam_alpha": 2.0}
+        for r in (1, 2, 4, 8)
+    ]
+    + [
+        config
+        for strength in (1.0, 4.0)
+        for config in _hard_negative_grid(
+            f"adam-tanh-rep{strength:g}-adam_alpha2",
+            **ADAM_TANH,
+            repulsion_strength=strength,
+            adam_alpha=2.0,
+        )
+    ]
+    + [
+        c
+        for c in _hard_negative_grid("momentum-tanh-rep1", **MOMENTUM_TANH)
+        if not c["exclude_graph_neighbors"]
+    ]
+    + [
+        {"name": "default-e100", "n_epochs": 100},
+        {"name": "momentum-tanh-rep1-e100", **MOMENTUM_TANH, "n_epochs": 100},
+        {"name": "adam-tanh-rep2-adam_alpha2-e100", **ADAM_TANH,
+         "repulsion_strength": 2.0, "adam_alpha": 2.0, "n_epochs": 100},
+        {"name": "adam-tanh-rep8-adam_alpha2-e100", **ADAM_TANH,
+         "repulsion_strength": 8.0, "adam_alpha": 2.0, "n_epochs": 100},
+    ]
+)
+# Longer layouts on the fine-grained sets, where 100 epochs helped
+STAGES["fine-epochs"] = [
+    {"name": "default-e100", "n_epochs": 100},
+    {"name": "default-e200", "n_epochs": 200},
+    {"name": "momentum-clip-rep4-e100", "repulsion_strength": 4.0, "n_epochs": 100},
+    {"name": "momentum-tanh-rep2-e100", **MOMENTUM_TANH, "repulsion_strength": 2.0,
+     "n_epochs": 100},
+    {"name": "adam-tanh-rep2-e100", **ADAM_TANH, "repulsion_strength": 2.0,
+     "n_epochs": 100},
+] + [
+    {"name": f"adam-tanh-rep{r:g}-adam_alpha2-e{e}", **ADAM_TANH,
+     "repulsion_strength": float(r), "adam_alpha": 2.0, "n_epochs": e}
+    for r, e in ((1, 100), (2, 100), (4, 100), (2, 200), (4, 200))
+] + [
+    {"name": "momentum-tanh-rep8-e100", **MOMENTUM_TANH, "repulsion_strength": 8.0,
+     "n_epochs": 100},
+    {"name": "adam-tanh-rep8-adam_alpha2-e200", **ADAM_TANH, "repulsion_strength": 8.0,
+     "adam_alpha": 2.0, "n_epochs": 200},
+    {"name": "adam-tanh-rep2-adam_alpha2-hn4-e100", **ADAM_TANH,
+     "repulsion_strength": 2.0, "adam_alpha": 2.0, "negative_selection_range": 0.25,
+     "n_epochs": 100},
+]
 DEFAULT_CONFIGS = [{"name": "default"}] + STAGES["a"] + STAGES["b"]
 RESERVED = ("name", "cluster")
 
@@ -483,6 +541,11 @@ def main():
         ]
         if args.configs:
             configs += load_configs(args.configs)
+        # Stages may share configs; run each name once
+        unique = {}
+        for config in configs:
+            unique.setdefault(config["name"], config)
+        configs = list(unique.values())
     else:
         configs = load_configs(args.configs)
     if args.names:

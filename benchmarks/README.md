@@ -140,6 +140,34 @@ python benchmarks/fit_stage_bench.py --seeds 3 --datasets \
     npy:$E/cifar100_clip_X.npy:$E/cifar100_y.npy
 ```
 
+### Fine-grained sets (many classes)
+
+`make_finegrained_sets.py` builds the sets used for the fine-grained part of
+`results/layout_eval.md` (run it in the same separate environment, plus
+`anndata` and `scanpy`):
+
+| set | n | classes | source (download size) |
+|---|---|---|---|
+| Tabula Muris Senis FACS | 110,824 cells | 120 cell types (207 tissue x type) | figshare 8273102, `tabula-muris-senis-facs-official-raw-obj.h5ad` (2.3 GB) |
+| Tabula Muris Senis droplet | 245,389 cells | 123 cell types (169 tissue x type) | same article, `tabula-muris-senis-droplet-official-raw-obj.h5ad` (3.9 GB) |
+| DBpedia classes, level 3 | 337,739 abstracts | 219 (70 at level 2) | HF `DeveloperOats/DBPedia_Classes` CSVs (213 MB), embedded with all-MiniLM-L6-v2 |
+| CIFAR-100 | 60,000 images | 100 | the HF dataset `lmcinnes/evoc_bench_cifar100` (1280-d embeddings) |
+
+Single-cell counts are normalised, log-transformed, restricted to 4,000
+highly variable genes, scaled and reduced to 512 principal components.
+
+```bash
+R=~/.cache/evoc_bench/raw
+mkdir -p $R/tms_facs $R/tms_droplet $R/dbpedia
+curl -L -o $R/tms_facs/tabula-muris-senis-facs-official-raw-obj.h5ad https://ndownloader.figshare.com/files/23939711
+curl -L -o $R/tms_droplet/tabula-muris-senis-droplet-official-raw-obj.h5ad https://ndownloader.figshare.com/files/23938934
+for f in train val test; do curl -L -o $R/dbpedia/DBPEDIA_$f.csv https://huggingface.co/datasets/DeveloperOats/DBPedia_Classes/resolve/main/DBPEDIA_$f.csv; done
+python benchmarks/make_finegrained_sets.py tms-facs tms-droplet dbpedia cifar100
+E=~/.cache/evoc_bench/embeddings
+python benchmarks/layout_quality_eval.py --stage fine fine-epochs --seeds 3 \
+    --datasets npy:$E/tms_facs_pca512_X.npy:$E/tms_facs_pca512_y.npy
+```
+
 To exercise EVoC's quantized paths on the same embeddings, save an int8 copy
 (`np.round(X / np.abs(X).max() * 127).astype(np.int8)`) or a binary copy
 (`np.packbits(X > 0, axis=1)`, which EVoC reads as uint8 bit vectors) next to

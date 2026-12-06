@@ -1,0 +1,683 @@
+{
+ "meta": {
+  "script": "layout_quality_eval.py",
+  "argv": [
+   "--datasets",
+   "npy:/Users/leland/.cache/evoc_bench/embeddings/cifar100_evoc_bench_X.npy:/Users/leland/.cache/evoc_bench/embeddings/cifar100_evoc_bench_y.npy",
+   "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_facs_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_facs_pca512_y.npy",
+   "--seeds",
+   "3",
+   "--stage",
+   "fine-epochs",
+   "--names",
+   "momentum-tanh-rep8-e100",
+   "adam-tanh-rep8-adam_alpha2-e200",
+   "--json",
+   "benchmarks/results/layout_eval_json/fine_epochs_cifar_facs_extra.json"
+  ],
+  "args": {
+   "datasets": [
+    "npy:/Users/leland/.cache/evoc_bench/embeddings/cifar100_evoc_bench_X.npy:/Users/leland/.cache/evoc_bench/embeddings/cifar100_evoc_bench_y.npy",
+    "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_facs_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_facs_pca512_y.npy"
+   ],
+   "seeds": 3,
+   "order": "shuffled",
+   "n_threads": null,
+   "max_rows": null,
+   "data_dir": "~/.cache/evoc_bench",
+   "json": "benchmarks/results/layout_eval_json/fine_epochs_cifar_facs_extra.json",
+   "no_warmup": false,
+   "configs": null,
+   "names": [
+    "momentum-tanh-rep8-e100",
+    "adam-tanh-rep8-adam_alpha2-e200"
+   ],
+   "node_embedding_dim": null,
+   "stage": [
+    "fine-epochs"
+   ]
+  },
+  "git": "5c348f1",
+  "time": "2026-12-06T18:23:38",
+  "platform": "macOS-26.5-arm64-arm-64bit",
+  "python": "3.12.13",
+  "numpy": "2.5.5",
+  "numba": "0.68.1",
+  "numba_threads": 12,
+  "cpu_count": 12
+ },
+ "params": {
+  "noise_level": 0.5,
+  "base_min_cluster_size": 5,
+  "base_n_clusters": null,
+  "approx_n_clusters": null,
+  "n_neighbors": 15,
+  "min_samples": 5,
+  "n_epochs": 50,
+  "node_embedding_init": "label_prop",
+  "symmetrize_graph": true,
+  "return_duplicates": false,
+  "node_embedding_dim": null,
+  "neighbor_scale": 1.0,
+  "random_state": null,
+  "reproducible_flag": true,
+  "min_similarity_threshold": 0.2,
+  "max_layers": 10,
+  "n_label_prop_iter": 20,
+  "prediction_data": false,
+  "node_embedding_kwds": null
+ },
+ "configs": [
+  {
+   "name": "momentum-tanh-rep8-e100",
+   "optimizer": "momentum",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 8.0,
+   "n_epochs": 100
+  },
+  {
+   "name": "adam-tanh-rep8-adam_alpha2-e200",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 8.0,
+   "adam_alpha": 2.0,
+   "n_epochs": 200
+  }
+ ],
+ "skipped": [],
+ "runs": [
+  {
+   "dataset": "cifar100_evoc_bench_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/cifar100_evoc_bench_X.npy:/Users/leland/.cache/evoc_bench/embeddings/cifar100_evoc_bench_y.npy",
+   "seed": 0,
+   "n": 60000,
+   "n_classes": 100,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep8-e100",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0,
+    "n_epochs": 100
+   },
+   "layout_time": 1.441278625279665,
+   "cluster_time": 0.8105843309313059,
+   "n_layers": 4,
+   "layer_clusters": [
+    1368,
+    299,
+    145,
+    22
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.18823112285697802,
+    "coverage": 0.8025333333333333,
+    "clusters": 145,
+    "ari_clustered": 0.7597670454999711,
+    "ami": 0.7668999984993292,
+    "ami_clustered": 0.8940321845735083
+   },
+   "best_layer": 2,
+   "best": {
+    "ari": 0.18823112285697802,
+    "coverage": 0.8025333333333333,
+    "clusters": 145,
+    "ari_clustered": 0.7597670454999711,
+    "ami": 0.7668999984993292,
+    "ami_clustered": 0.8940321845735083
+   },
+   "knn_preserved": 0.22887619047619048,
+   "silhouette": 0.783851683139801
+  },
+  {
+   "dataset": "cifar100_evoc_bench_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/cifar100_evoc_bench_X.npy:/Users/leland/.cache/evoc_bench/embeddings/cifar100_evoc_bench_y.npy",
+   "seed": 0,
+   "n": 60000,
+   "n_classes": 100,
+   "order": "shuffled",
+   "config": "adam-tanh-rep8-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 0.7200399991124868,
+   "cluster_time": 1.1981078758835793,
+   "n_layers": 5,
+   "layer_clusters": [
+    1003,
+    281,
+    135,
+    31,
+    3
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.246693828959348,
+    "coverage": 0.8303833333333334,
+    "clusters": 135,
+    "ari_clustered": 0.7716315352963854,
+    "ami": 0.7852755815563734,
+    "ami_clustered": 0.8940426021671863
+   },
+   "best_layer": 2,
+   "best": {
+    "ari": 0.246693828959348,
+    "coverage": 0.8303833333333334,
+    "clusters": 135,
+    "ari_clustered": 0.7716315352963854,
+    "ami": 0.7852755815563734,
+    "ami_clustered": 0.8940426021671863
+   },
+   "knn_preserved": 0.1812845238095238,
+   "silhouette": 0.7951573133468628
+  },
+  {
+   "dataset": "cifar100_evoc_bench_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/cifar100_evoc_bench_X.npy:/Users/leland/.cache/evoc_bench/embeddings/cifar100_evoc_bench_y.npy",
+   "seed": 1,
+   "n": 60000,
+   "n_classes": 100,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep8-e100",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0,
+    "n_epochs": 100
+   },
+   "layout_time": 1.0552739165723324,
+   "cluster_time": 0.8125263322144747,
+   "n_layers": 5,
+   "layer_clusters": [
+    1333,
+    166,
+    40,
+    17,
+    2
+   ],
+   "closest_layer": 1,
+   "closest": {
+    "ari": 0.15601083055906598,
+    "coverage": 0.7869166666666667,
+    "clusters": 166,
+    "ari_clustered": 0.7525693303990834,
+    "ami": 0.752223362607718,
+    "ami_clustered": 0.8899166287212525
+   },
+   "best_layer": 1,
+   "best": {
+    "ari": 0.15601083055906598,
+    "coverage": 0.7869166666666667,
+    "clusters": 166,
+    "ari_clustered": 0.7525693303990834,
+    "ami": 0.752223362607718,
+    "ami_clustered": 0.8899166287212525
+   },
+   "knn_preserved": 0.2306190476190476,
+   "silhouette": 0.7558215856552124
+  },
+  {
+   "dataset": "cifar100_evoc_bench_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/cifar100_evoc_bench_X.npy:/Users/leland/.cache/evoc_bench/embeddings/cifar100_evoc_bench_y.npy",
+   "seed": 1,
+   "n": 60000,
+   "n_classes": 100,
+   "order": "shuffled",
+   "config": "adam-tanh-rep8-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 0.7247950006276369,
+   "cluster_time": 0.8912769164890051,
+   "n_layers": 4,
+   "layer_clusters": [
+    1033,
+    171,
+    29,
+    6
+   ],
+   "closest_layer": 1,
+   "closest": {
+    "ari": 0.1889857134397536,
+    "coverage": 0.80775,
+    "clusters": 171,
+    "ari_clustered": 0.7434441120423448,
+    "ami": 0.7615806664677108,
+    "ami_clustered": 0.8833430739691877
+   },
+   "best_layer": 1,
+   "best": {
+    "ari": 0.1889857134397536,
+    "coverage": 0.80775,
+    "clusters": 171,
+    "ari_clustered": 0.7434441120423448,
+    "ami": 0.7615806664677108,
+    "ami_clustered": 0.8833430739691877
+   },
+   "knn_preserved": 0.18233809523809524,
+   "silhouette": 0.779409646987915
+  },
+  {
+   "dataset": "cifar100_evoc_bench_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/cifar100_evoc_bench_X.npy:/Users/leland/.cache/evoc_bench/embeddings/cifar100_evoc_bench_y.npy",
+   "seed": 2,
+   "n": 60000,
+   "n_classes": 100,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep8-e100",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0,
+    "n_epochs": 100
+   },
+   "layout_time": 1.6320747509598732,
+   "cluster_time": 1.4558623749762774,
+   "n_layers": 4,
+   "layer_clusters": [
+    1367,
+    234,
+    110,
+    30
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.3048412389103399,
+    "coverage": 0.8462,
+    "clusters": 110,
+    "ari_clustered": 0.8071527068329074,
+    "ami": 0.8059523099679872,
+    "ami_clustered": 0.9064182308412941
+   },
+   "best_layer": 2,
+   "best": {
+    "ari": 0.3048412389103399,
+    "coverage": 0.8462,
+    "clusters": 110,
+    "ari_clustered": 0.8071527068329074,
+    "ami": 0.8059523099679872,
+    "ami_clustered": 0.9064182308412941
+   },
+   "knn_preserved": 0.22685,
+   "silhouette": 0.7886769771575928
+  },
+  {
+   "dataset": "cifar100_evoc_bench_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/cifar100_evoc_bench_X.npy:/Users/leland/.cache/evoc_bench/embeddings/cifar100_evoc_bench_y.npy",
+   "seed": 2,
+   "n": 60000,
+   "n_classes": 100,
+   "order": "shuffled",
+   "config": "adam-tanh-rep8-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 0.7415862511843443,
+   "cluster_time": 0.9241195004433393,
+   "n_layers": 3,
+   "layer_clusters": [
+    1043,
+    145,
+    26
+   ],
+   "closest_layer": 1,
+   "closest": {
+    "ari": 0.2448536869847374,
+    "coverage": 0.8325833333333333,
+    "clusters": 145,
+    "ari_clustered": 0.7641031396213255,
+    "ami": 0.7824961337706222,
+    "ami_clustered": 0.8913222319264924
+   },
+   "best_layer": 1,
+   "best": {
+    "ari": 0.2448536869847374,
+    "coverage": 0.8325833333333333,
+    "clusters": 145,
+    "ari_clustered": 0.7641031396213255,
+    "ami": 0.7824961337706222,
+    "ami_clustered": 0.8913222319264924
+   },
+   "knn_preserved": 0.17977142857142858,
+   "silhouette": 0.7944232225418091
+  },
+  {
+   "dataset": "tms_facs_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_facs_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_facs_pca512_y.npy",
+   "seed": 0,
+   "n": 110824,
+   "n_classes": 120,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep8-e100",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0,
+    "n_epochs": 100
+   },
+   "layout_time": 1.8634880855679512,
+   "cluster_time": 1.9303256627172232,
+   "n_layers": 6,
+   "layer_clusters": [
+    2127,
+    254,
+    108,
+    29,
+    14,
+    6
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.1271673784462117,
+    "coverage": 0.681377679924926,
+    "clusters": 108,
+    "ari_clustered": 0.5478883794376247,
+    "ami": 0.6391581028160127,
+    "ami_clustered": 0.7951439502783463
+   },
+   "best_layer": 3,
+   "best": {
+    "ari": 0.4647155186121849,
+    "coverage": 0.8078123872085469,
+    "clusters": 29,
+    "ari_clustered": 0.7603297690133968,
+    "ami": 0.7208879840317617,
+    "ami_clustered": 0.8295196951154253
+   },
+   "knn_preserved": 0.1007891534582504,
+   "silhouette": 0.7110693454742432
+  },
+  {
+   "dataset": "tms_facs_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_facs_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_facs_pca512_y.npy",
+   "seed": 0,
+   "n": 110824,
+   "n_classes": 120,
+   "order": "shuffled",
+   "config": "adam-tanh-rep8-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 1.5282648764550686,
+   "cluster_time": 2.3047892078757286,
+   "n_layers": 5,
+   "layer_clusters": [
+    1669,
+    291,
+    130,
+    50,
+    19
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.15578838693531608,
+    "coverage": 0.699577708799538,
+    "clusters": 130,
+    "ari_clustered": 0.47187188960924,
+    "ami": 0.6525622474880012,
+    "ami_clustered": 0.7836692260604573
+   },
+   "best_layer": 3,
+   "best": {
+    "ari": 0.5132111348924043,
+    "coverage": 0.8465494838663106,
+    "clusters": 50,
+    "ari_clustered": 0.7741408315416184,
+    "ami": 0.7356901847531182,
+    "ami_clustered": 0.8219560159471572
+   },
+   "knn_preserved": 0.08983420300914706,
+   "silhouette": 0.7792035937309265
+  },
+  {
+   "dataset": "tms_facs_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_facs_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_facs_pca512_y.npy",
+   "seed": 1,
+   "n": 110824,
+   "n_classes": 120,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep8-e100",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0,
+    "n_epochs": 100
+   },
+   "layout_time": 3.163020581007004,
+   "cluster_time": 2.791463043540716,
+   "n_layers": 5,
+   "layer_clusters": [
+    2128,
+    364,
+    171,
+    71,
+    33
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.0873763996679736,
+    "coverage": 0.639022233451238,
+    "clusters": 171,
+    "ari_clustered": 0.38951745521596265,
+    "ami": 0.605902780773331,
+    "ami_clustered": 0.7731478579191544
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.4963630341312843,
+    "coverage": 0.8310113332852089,
+    "clusters": 33,
+    "ari_clustered": 0.7640482403989405,
+    "ami": 0.7380575931842568,
+    "ami_clustered": 0.8370976794646641
+   },
+   "knn_preserved": 0.10027417990945747,
+   "silhouette": 0.7523874044418335
+  },
+  {
+   "dataset": "tms_facs_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_facs_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_facs_pca512_y.npy",
+   "seed": 1,
+   "n": 110824,
+   "n_classes": 120,
+   "order": "shuffled",
+   "config": "adam-tanh-rep8-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 1.4817331656813622,
+   "cluster_time": 2.4890317916870117,
+   "n_layers": 5,
+   "layer_clusters": [
+    1615,
+    324,
+    145,
+    63,
+    27
+   ],
+   "closest_layer": 2,
+   "closest": {
+    "ari": 0.11889382349471786,
+    "coverage": 0.6759275969104165,
+    "clusters": 145,
+    "ari_clustered": 0.4197260125950595,
+    "ami": 0.6294754106288993,
+    "ami_clustered": 0.7738711143468461
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.5792540816811482,
+    "coverage": 0.8818757669818812,
+    "clusters": 27,
+    "ari_clustered": 0.6984350649783365,
+    "ami": 0.751687289943446,
+    "ami_clustered": 0.8099522160797837
+   },
+   "knn_preserved": 0.089879319590393,
+   "silhouette": 0.7732959985733032
+  },
+  {
+   "dataset": "tms_facs_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_facs_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_facs_pca512_y.npy",
+   "seed": 2,
+   "n": 110824,
+   "n_classes": 120,
+   "order": "shuffled",
+   "config": "momentum-tanh-rep8-e100",
+   "params": {
+    "optimizer": "momentum",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0,
+    "n_epochs": 100
+   },
+   "layout_time": 2.0980973318219185,
+   "cluster_time": 2.0482539162039757,
+   "n_layers": 5,
+   "layer_clusters": [
+    2194,
+    665,
+    265,
+    119,
+    32
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.14933388912983445,
+    "coverage": 0.6811250270699487,
+    "clusters": 119,
+    "ari_clustered": 0.4993055624245798,
+    "ami": 0.6454715376473328,
+    "ami_clustered": 0.7894123107350981
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.4954890709442878,
+    "coverage": 0.8308489135927236,
+    "clusters": 32,
+    "ari_clustered": 0.7509545874097162,
+    "ami": 0.7308142468654736,
+    "ami_clustered": 0.8285792091657102
+   },
+   "knn_preserved": 0.09891230367841933,
+   "silhouette": 0.7601005434989929
+  },
+  {
+   "dataset": "tms_facs_pca512_X",
+   "spec": "npy:/Users/leland/.cache/evoc_bench/embeddings/tms_facs_pca512_X.npy:/Users/leland/.cache/evoc_bench/embeddings/tms_facs_pca512_y.npy",
+   "seed": 2,
+   "n": 110824,
+   "n_classes": 120,
+   "order": "shuffled",
+   "config": "adam-tanh-rep8-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 8.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 2.250516001135111,
+   "cluster_time": 2.565169330686331,
+   "n_layers": 6,
+   "layer_clusters": [
+    1631,
+    576,
+    240,
+    116,
+    50,
+    15
+   ],
+   "closest_layer": 3,
+   "closest": {
+    "ari": 0.16502001136755123,
+    "coverage": 0.7270266368295676,
+    "clusters": 116,
+    "ari_clustered": 0.5189246531526719,
+    "ami": 0.6682822805483187,
+    "ami_clustered": 0.7903464183169715
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.5516799397716051,
+    "coverage": 0.8614289323612214,
+    "clusters": 50,
+    "ari_clustered": 0.7686129494396098,
+    "ami": 0.7415202844168595,
+    "ami_clustered": 0.8174513576212113
+   },
+   "knn_preserved": 0.08876816264656444,
+   "silhouette": 0.7630048990249634
+  }
+ ],
+ "seed_agreement": [
+  {
+   "dataset": "cifar100_evoc_bench_X",
+   "config": "momentum-tanh-rep8-e100",
+   "ari": [
+    0.45215490351725585,
+    0.41015690887510864,
+    0.45215490351725585,
+    0.2551407894061158,
+    0.41015690887510864,
+    0.3449881345366538
+   ]
+  },
+  {
+   "dataset": "cifar100_evoc_bench_X",
+   "config": "adam-tanh-rep8-adam_alpha2-e200",
+   "ari": [
+    0.36056147252543624,
+    0.4629248683723038,
+    0.36056147252543624,
+    0.3963239795879869,
+    0.4629248683723038,
+    0.3963239795879869
+   ]
+  },
+  {
+   "dataset": "tms_facs_pca512_X",
+   "config": "momentum-tanh-rep8-e100",
+   "ari": [
+    0.29159362395497934,
+    0.44430233825350895,
+    0.3995349033630336,
+    0.38522893576363887,
+    0.44430233825350895,
+    0.38522893576363887
+   ]
+  },
+  {
+   "dataset": "tms_facs_pca512_X",
+   "config": "adam-tanh-rep8-adam_alpha2-e200",
+   "ari": [
+    0.36419732760019696,
+    0.33355553987340314,
+    0.36419732760019696,
+    0.2983250592401213,
+    0.33355553987340314,
+    0.2983250592401213
+   ]
+  }
+ ]
+}
