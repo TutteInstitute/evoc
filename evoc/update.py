@@ -7,6 +7,7 @@ from scipy.optimize import linear_sum_assignment
 from sklearn.metrics import adjusted_rand_score
 
 from .common_nndescent import flagged_heap_push, make_heap
+from ._numba_flags import FASTMATH_FLAGS
 from .knn_graph import knn_graph, nn_descent
 from .search.kernels import (
     four_internal_distances_to,
@@ -73,7 +74,7 @@ REPAIR_SETTINGS = {
 }
 
 
-@numba.njit(parallel=True, fastmath=True, cache=True)
+@numba.njit(parallel=True, fastmath=FASTMATH_FLAGS, cache=True)
 def _repair_rows(
     heap_indices, heap_distances, heap_flags, rows, affected, data, inv_norms,
     n_first, n_second, n_reflag,

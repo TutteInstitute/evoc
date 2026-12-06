@@ -459,7 +459,9 @@ def generate_leaf_updates_int8(
 ):
 
     block_size = leaf_block.shape[0]
-    rows_per_thread = (block_size // n_threads) + 1
+    # Ceiling division: the update buffer holds block_size / n_threads leaves'
+    # worth of pairs per thread, so a thread must not be given one more.
+    rows_per_thread = (block_size + n_threads - 1) // n_threads
 
     max_updates = updates.shape[1]
     for t in numba.prange(n_threads):

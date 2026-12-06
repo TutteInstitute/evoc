@@ -234,3 +234,15 @@ def test_float_queries_any_float_dtype_and_zero_rows():
     assert np.all(inds[3] == -1)
     assert np.all(np.isinf(dists[3]))
     assert np.all(inds[4] >= 0)
+
+
+def test_epsilon_zero_finds_k_neighbours(fitted):
+    # With k beyond the tree leaf and n_neighbors the result heap still has
+    # empty (infinite) slots when the graph search starts; epsilon=0 must not
+    # turn the search bound into NaN and stop the search.
+    _, train, test, _, _, index = fitted
+    k = 60
+    for parallel in (False, True):
+        inds, dists = index.query(test[:50], k, epsilon=0.0, parallel=parallel)
+        assert np.all(inds >= 0)
+        assert np.all(np.isfinite(dists))

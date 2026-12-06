@@ -32,6 +32,7 @@ from numba import types
 from numba.experimental import structref
 from numba.extending import overload
 
+from .._numba_flags import FASTMATH_FLAGS
 from ._pynnd_utils import (
     check_and_mark_visited,
     select_side,
@@ -110,9 +111,23 @@ def _tree_leaf(point, tree_hyperplanes, tree_offsets, tree_children, rng_state):
     return -tree_children[node, 0], -tree_children[node, 1]
 
 
+@numba.njit(inline="always", fastmath=FASTMATH_FLAGS)
+def _distance_bound(heap_priorities, heap_indices, epsilon, min_distance):
+    """Search bound ``top + epsilon * (top - min_distance)``.
+
+    While the result heap still has an empty slot its root priority is
+    infinite, and ``inf + 0 * inf`` is NaN when ``epsilon`` is 0, which would
+    end the search at once; return the (infinite) root priority instead.
+    """
+    top = heap_priorities[0]
+    if heap_indices[0] < 0:
+        return top
+    return top + epsilon * (top - min_distance)
+
+
 @numba.njit(
     inline="always",
-    fastmath=True,
+    fastmath=FASTMATH_FLAGS,
     locals={
         "candidate": types.int32,
         "vertex": types.int32,
@@ -179,8 +194,8 @@ def _search_one(
         return
 
     # Graph search
-    distance_bound = heap_priorities[0] + (
-        epsilon * (heap_priorities[0] - min_distance)
+    distance_bound = _distance_bound(
+        heap_priorities, heap_indices, epsilon, min_distance
     )
     d_vertex, vertex = heapq.heappop(seed_set)
     pending = np.empty(4, dtype=np.int32)
@@ -207,8 +222,8 @@ def _search_one(
                                 heap_priorities, heap_indices, d, pending[r]
                             )
                             heapq.heappush(seed_set, (d, pending[r]))
-                            distance_bound = heap_priorities[0] + (
-                                epsilon * (heap_priorities[0] - min_distance)
+                            distance_bound = _distance_bound(
+                                heap_priorities, heap_indices, epsilon, min_distance
                             )
                     n_pending = 0
         for r in range(n_pending):
@@ -218,8 +233,8 @@ def _search_one(
             if d < distance_bound:
                 simple_heap_push(heap_priorities, heap_indices, d, pending[r])
                 heapq.heappush(seed_set, (d, pending[r]))
-                distance_bound = heap_priorities[0] + (
-                    epsilon * (heap_priorities[0] - min_distance)
+                distance_bound = _distance_bound(
+                    heap_priorities, heap_indices, epsilon, min_distance
                 )
 
         if len(seed_set) == 0:
@@ -236,7 +251,7 @@ def _query_inv_norm(query_inv_norms, i):
 
 # Arguments are in the order SearchIndex.query passes them, after the index
 # struct, so that functools.partial(entry_point, struct) can be called directly.
-@numba.njit(fastmath=True, cache=True)
+@numba.njit(fastmath=FASTMATH_FLAGS, cache=True)
 def search_serial(
     index, query_points, tree_query_points, query_inv_norms, result, k, epsilon,
     visited, rng_state,
@@ -268,7 +283,7 @@ def search_serial(
     return result
 
 
-@numba.njit(fastmath=True, cache=True, parallel=True)
+@numba.njit(fastmath=FASTMATH_FLAGS, cache=True, parallel=True)
 def search_parallel(
     index, query_points, tree_query_points, query_inv_norms, result, k, epsilon,
     visited, rng_state,

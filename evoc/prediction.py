@@ -5,6 +5,7 @@ import numba
 import numpy as np
 
 from .clustering_utilities import extract_clusters_by_id
+from ._numba_flags import FASTMATH_FLAGS
 from .graph_construction import smooth_knn_dist, smooth_knn_dist_serial
 from .numba_kdtree import build_kdtree, parallel_tree_query
 
@@ -116,7 +117,7 @@ def embedding_core_distances(embedding, min_samples, tree=None):
 SERIAL_BATCH_SIZE = 64
 
 
-@numba.njit(fastmath=True, inline="always")
+@numba.njit(fastmath=FASTMATH_FLAGS, inline="always")
 def _membership_weights_row(indices, distances, sigmas, rhos, weights, i):
     rho = rhos[i]
     sigma = sigmas[i]
@@ -130,7 +131,7 @@ def _membership_weights_row(indices, distances, sigmas, rhos, weights, i):
             weights[i, j] = np.exp(-((d - rho) / sigma))
 
 
-@numba.njit(parallel=True, fastmath=True, cache=True)
+@numba.njit(parallel=True, fastmath=FASTMATH_FLAGS, cache=True)
 def _membership_weights_parallel(indices, distances, sigmas, rhos):
     weights = np.zeros(indices.shape, dtype=np.float32)
     for i in numba.prange(indices.shape[0]):
@@ -138,7 +139,7 @@ def _membership_weights_parallel(indices, distances, sigmas, rhos):
     return weights
 
 
-@numba.njit(fastmath=True, cache=True)
+@numba.njit(fastmath=FASTMATH_FLAGS, cache=True)
 def _membership_weights_serial(indices, distances, sigmas, rhos):
     weights = np.zeros(indices.shape, dtype=np.float32)
     for i in range(indices.shape[0]):
@@ -172,7 +173,7 @@ def query_bandwidths(distances, pdata):
     )
 
 
-@numba.njit(fastmath=True, inline="always")
+@numba.njit(fastmath=FASTMATH_FLAGS, inline="always")
 def _vote_row(
     indices, weights, layer_labels, layer_strengths, best_labels, best_scores, i,
     cluster_ids, cluster_scores,
@@ -218,7 +219,7 @@ def _vote_row(
         best_scores[layer, i] = min(cluster_scores[best] / total, np.float32(1.0))
 
 
-@numba.njit(parallel=True, fastmath=True, cache=True)
+@numba.njit(parallel=True, fastmath=FASTMATH_FLAGS, cache=True)
 def _vote_scores_parallel(indices, weights, layer_labels, layer_strengths):
     n, k = indices.shape
     n_layers = layer_labels.shape[0]
@@ -234,7 +235,7 @@ def _vote_scores_parallel(indices, weights, layer_labels, layer_strengths):
     return best_labels, best_scores
 
 
-@numba.njit(fastmath=True, cache=True)
+@numba.njit(fastmath=FASTMATH_FLAGS, cache=True)
 def _vote_scores_serial(indices, weights, layer_labels, layer_strengths):
     n, k = indices.shape
     n_layers = layer_labels.shape[0]
@@ -383,7 +384,7 @@ def _xorshift(state):
     return state
 
 
-@numba.njit(parallel=True, fastmath=True, cache=True)
+@numba.njit(parallel=True, fastmath=FASTMATH_FLAGS, cache=True)
 def refine_positions(
     positions,
     indices,
