@@ -1,5 +1,5 @@
-"""Tests for the NN-descent graph-update machinery in ``common_nndescent``:
-one-sided update emission, update ownership and bucketing."""
+"""Tests for the NN-descent machinery in ``common_nndescent``: one-sided
+update emission, update ownership and bucketing, and the candidate cap."""
 
 import numba
 import numpy as np
@@ -7,12 +7,15 @@ import pytest
 
 from evoc.common_nndescent import (
     apply_graph_update_array,
+    build_candidates_owner,
+    count_new_occurrences,
     apply_sorted_graph_updates,
     decode_update,
     emit_sorted_update,
     emit_update,
     int32_bits_as_float32,
     make_heap,
+    seed,
     vertex_owner,
 )
 
@@ -164,3 +167,107 @@ def test_one_sided_emission_gives_identical_heaps(n_threads):
     for a, b, c in zip(reference, one_sided, bucketed):
         np.testing.assert_array_equal(a, b)
         np.testing.assert_array_equal(a, c)
+
+
+# ----------------------------------------------------------------- candidate cap
+def _random_knn_graph(rs, n, k, flag_probability=0.5):
+    indices = np.empty((n, k), dtype=np.int32)
+    for i in range(n):
+        indices[i] = rs.choice(np.delete(np.arange(n), i), k, replace=False)
+    distances = rs.rand(n, k).astype(np.float32)
+    flags = (rs.rand(n, k) < flag_probability).astype(np.uint8)
+    return indices, distances, flags
+
+
+def _reference_occurrences(indices, flags):
+    occ = np.zeros(indices.shape[0], dtype=np.int64)
+    for i in range(indices.shape[0]):
+        for j in range(indices.shape[1]):
+            b = indices[i, j]
+            if b >= 0 and flags[i, j] == 1:
+                occ[b] += 1  # b enters i's list
+                occ[i] += 1  # i enters b's list
+    return occ
+
+
+def _new_state(seed_value):
+    state = np.zeros(3, dtype=np.int64)
+    seed(state, seed_value)
+    return state
+
+
+def _run_owner(graph, mc, rng_state, n_threads, *cap_and_seed):
+    n, k = graph[0].shape
+    return build_candidates_owner(
+        graph,
+        mc,
+        rng_state,
+        n_threads,
+        np.full((n, mc), -1, dtype=np.int32),
+        np.full((n, mc), np.inf, dtype=np.float32),
+        np.full((n, mc), -1, dtype=np.int32),
+        np.full((n, mc), np.inf, dtype=np.float32),
+        np.ones(n, dtype=np.uint8),
+        np.zeros(n * k, dtype=np.int32),
+        np.zeros(n * k, dtype=np.int32),
+        np.zeros((n_threads, n_threads + 1), dtype=np.int64),
+        *cap_and_seed,
+    )
+
+
+@pytest.mark.parametrize("n_threads", [1, 3, 4])
+def test_count_new_occurrences_matches_reference(n_threads):
+    rs = np.random.RandomState(70 + n_threads)
+    n, k = 57, 6
+    indices, _, flags = _random_knn_graph(rs, n, k, flag_probability=0.6)
+    indices[3, 2] = -1
+    occ = np.zeros(n, dtype=np.int32)
+    count_new_occurrences(
+        indices,
+        flags,
+        n_threads,
+        occ,
+        np.zeros(n * k, dtype=np.int32),
+        np.zeros((n_threads, n_threads + 1), dtype=np.int64),
+    )
+    np.testing.assert_array_equal(occ, _reference_occurrences(indices, flags))
+
+
+@pytest.mark.parametrize("n_threads", [1, 4])
+def test_candidate_cap_limits_new_list_membership(n_threads):
+    """A point that could enter every new list is kept in about ``cap`` of
+    them, and the occurrences it loses also lose their new flag."""
+    rs = np.random.RandomState(5)
+    n, k, mc, hub, cap = 400, 6, 30, 17, 15.0
+    indices, distances, flags = _random_knn_graph(rs, n, k, flag_probability=1.0)
+    for i in range(n):
+        if i != hub and hub not in indices[i]:
+            indices[i, 0] = hub
+    assert _reference_occurrences(indices, flags)[hub] > 20 * cap
+
+    graph = (indices.copy(), distances.copy(), flags.copy())
+    new_c, _ = _run_owner(graph, mc, _new_state(3), n_threads, cap, 12345)
+    assert 0.5 * cap <= int((new_c == hub).sum()) <= 2.0 * cap
+
+    uncapped = (indices.copy(), distances.copy(), flags.copy())
+    new_0, _ = _run_owner(uncapped, mc, _new_state(3), n_threads)
+    assert int((new_0 == hub).sum()) > 0.9 * (n - 1)
+
+    for i in range(n):
+        if i == hub or hub in new_c[i]:
+            continue
+        j = int(np.flatnonzero(indices[i] == hub)[0])
+        assert graph[2][i, j] == 0
+
+
+def test_candidate_cap_zero_is_uncapped():
+    rs = np.random.RandomState(9)
+    n, k, mc = 80, 5, 8
+    indices, distances, flags = _random_knn_graph(rs, n, k, flag_probability=0.5)
+    runs = []
+    for extra in ((), (0.0, 99)):
+        graph = (indices.copy(), distances.copy(), flags.copy())
+        new_c, old_c = _run_owner(graph, mc, _new_state(4), 2, *extra)
+        runs.append((new_c.copy(), old_c.copy(), graph[2].copy()))
+    for a, b in zip(*runs):
+        np.testing.assert_array_equal(a, b)

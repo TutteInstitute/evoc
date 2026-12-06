@@ -10,6 +10,7 @@ from .common_nndescent import (
     flagged_heap_push,
     build_candidates,
     build_candidates_owner,
+    CANDIDATE_CAP_MULTIPLIER,
     apply_graph_update_array,
     apply_sorted_graph_updates,
     apply_update_for_owner,
@@ -1029,6 +1030,8 @@ def nn_descent_float(
             reverse_dst,
             reverse_src,
             bucket_bounds,
+            CANDIDATE_CAP_MULTIPLIER * max_candidates,
+            np.int64(n + 1) * np.int64(7919) + rng_state[0],
         )
 
         c = 0
@@ -1190,6 +1193,8 @@ def nn_descent_float_sorted(
             reverse_dst,
             reverse_src,
             bucket_bounds,
+            CANDIDATE_CAP_MULTIPLIER * max_candidates,
+            np.int64(n + 1) * np.int64(7919) + rng_state[0],
         )
 
         c = 0
