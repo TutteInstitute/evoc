@@ -31,7 +31,7 @@ from .clustering_utilities import (
 from .knn_graph import knn_graph
 from .label_propagation import label_propagation_init
 from .node_embedding import node_embedding
-from .graph_construction import neighbor_graph_matrix
+from .graph_construction import finite_mean_distance, neighbor_graph_matrix
 from .prediction import (
     SERIAL_BATCH_SIZE,
     ClusterHierarchy,
@@ -571,7 +571,7 @@ def evoc_clusters(
                 inv_norms=inv_norms,
                 sigmas=sigmas,
                 rhos=rhos,
-                mean_knn_distance=float(np.mean(nn_dists.astype(np.float32))),
+                mean_knn_distance=finite_mean_distance(nn_dists),
                 embedding=np.ascontiguousarray(embedding, dtype=np.float32),
                 hierarchy=hierarchy,
                 core_distances=core_distances,
@@ -1617,7 +1617,7 @@ class EVoC(BaseEstimator, ClusterMixin):
             inv_norms=inv_norms,
             sigmas=sigmas,
             rhos=rhos,
-            mean_knn_distance=float(np.mean(nn_dists.astype(np.float32))),
+            mean_knn_distance=finite_mean_distance(nn_dists),
             embedding=np.ascontiguousarray(embedding, dtype=np.float32),
             hierarchy=hierarchy,
             core_distances=core_distances,

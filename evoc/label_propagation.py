@@ -106,7 +106,7 @@ def original_label_prop_iteration(
 @numba.njit(cache=True)
 def label_outliers(indptr, indices, labels, rng_state):
     n_rows = indptr.shape[0] - 1
-    max_label = labels.max()
+    num_labels = max(labels.max() + 1, 1)
 
     for i in numba.prange(n_rows):
         local_rng_state = rng_state + i
@@ -129,8 +129,10 @@ def label_outliers(indptr, indices, labels, rng_state):
                     else:
                         node_queue.append(j)
 
-            if n_iter >= 64 or unlabelled:
-                labels[i] = tau_rand_int(local_rng_state) % (max_label + 1)
+            # Only fall back to a random label if the search found none: a
+            # label found on the last allowed step must not be overwritten.
+            if unlabelled:
+                labels[i] = tau_rand_int(local_rng_state) % num_labels
 
     return labels
 
@@ -143,7 +145,7 @@ def remap_labels(labels):
         unique_labels = unique_labels[1:]
     for i, l in enumerate(unique_labels):
         mapping[l] = i
-    next_label = i + 1
+    next_label = unique_labels.shape[0]
     for i in range(labels.shape[0]):
         if labels[i] < 0:
             labels[i] = next_label

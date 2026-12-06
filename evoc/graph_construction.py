@@ -3,11 +3,30 @@ import numba
 
 from scipy.sparse import coo_array
 
+from ._numba_flags import FASTMATH_FLAGS
+
 INT32_MIN = np.iinfo(np.int32).min + 1
 INT32_MAX = np.iinfo(np.int32).max - 1
 SMOOTH_K_TOLERANCE = 1e-5
 MIN_K_DIST_SCALE = 1e-3
-NPY_INFINITY = np.inf
+# Upper end of the bandwidth search before an upper bound has been found. A
+# finite sentinel, so the "no upper bound yet" test cannot be folded away.
+FLOAT32_MAX = np.float32(np.finfo(np.float32).max)
+
+
+def finite_mean_distance(distances):
+    """Mean of the finite entries of ``distances`` (0.0 if there are none).
+
+    Missing neighbours carry infinite distances; they must not make the mean,
+    used as a fallback bandwidth scale, infinite.
+    """
+    distances = np.asarray(distances, dtype=np.float32)
+    finite = np.isfinite(distances)
+    if finite.all():
+        return float(np.mean(distances))
+    if not finite.any():
+        return 0.0
+    return float(np.mean(distances[finite]))
 
 
 @numba.njit(
@@ -17,16 +36,19 @@ NPY_INFINITY = np.inf
         "mid": numba.types.float32,
         "hi": numba.types.float32,
     },
-    fastmath=True,
+    fastmath=FASTMATH_FLAGS,
     inline="always",
 )
 def _smooth_knn_dist_row(distances, i, target, n_iter, mean_distances, rho, sigma):
     lo = 0.0
-    hi = NPY_INFINITY
+    hi = FLOAT32_MAX
     mid = 1.0
 
+    # Infinite distances (missing neighbours) are excluded from rho and from
+    # the mean used as a floor for sigma; in the search they contribute 0.
     ith_distances = distances[i]
-    non_zero_dists = ith_distances[ith_distances > 0.0]
+    finite_ith_distances = ith_distances[np.isfinite(ith_distances)]
+    non_zero_dists = finite_ith_distances[finite_ith_distances > 0.0]
     if non_zero_dists.shape[0] >= 1:
         rho[i] = non_zero_dists[0]
 
@@ -48,7 +70,7 @@ def _smooth_knn_dist_row(distances, i, target, n_iter, mean_distances, rho, sigm
             mid = (lo + hi) / 2.0
         else:
             lo = mid
-            if hi == NPY_INFINITY:
+            if hi == FLOAT32_MAX:
                 mid *= 2
             else:
                 mid = (lo + hi) / 2.0
@@ -56,7 +78,7 @@ def _smooth_knn_dist_row(distances, i, target, n_iter, mean_distances, rho, sigm
     sigma[i] = mid
 
     if rho[i] > 0.0:
-        mean_ith_distances = np.mean(ith_distances)
+        mean_ith_distances = np.mean(finite_ith_distances)
         if sigma[i] < MIN_K_DIST_SCALE * mean_ith_distances:
             sigma[i] = MIN_K_DIST_SCALE * mean_ith_distances
     else:
@@ -64,14 +86,30 @@ def _smooth_knn_dist_row(distances, i, target, n_iter, mean_distances, rho, sigm
             sigma[i] = MIN_K_DIST_SCALE * mean_distances
 
 
-@numba.njit(fastmath=True, parallel=True, cache=True)
+@numba.njit(fastmath=FASTMATH_FLAGS, inline="always")
+def _finite_mean(distances):
+    total = 0.0
+    count = 0
+    for i in range(distances.shape[0]):
+        for j in range(distances.shape[1]):
+            if np.isfinite(distances[i, j]):
+                total += distances[i, j]
+                count += 1
+    if count == 0:
+        return 0.0
+    return total / count
+
+
+@numba.njit(fastmath=FASTMATH_FLAGS, parallel=True, cache=True)
 def smooth_knn_dist(distances, k, n_iter=64, bandwidth=1.0, mean_distance=-1.0):
     """Per-row bandwidths (sigma) and local connectivity offsets (rho).
 
     Column 0 of ``distances`` is each point itself (distance 0). Rows with no
     non-zero distance fall back to a scale based on the mean of all
-    ``distances``, or on ``mean_distance`` if that is non-negative (used to
-    reproduce the training scale for new samples).
+    finite ``distances``, or on ``mean_distance`` if that is non-negative (used
+    to reproduce the training scale for new samples). Infinite distances
+    (missing neighbours) get zero membership and do not affect rho or the
+    bandwidth floors.
     """
     target = np.log2(k) * bandwidth
     rho = np.zeros(distances.shape[0], dtype=np.float32)
@@ -80,7 +118,7 @@ def smooth_knn_dist(distances, k, n_iter=64, bandwidth=1.0, mean_distance=-1.0):
     if mean_distance >= 0.0:
         mean_distances = mean_distance
     else:
-        mean_distances = np.mean(distances)
+        mean_distances = _finite_mean(distances)
 
     for i in numba.prange(distances.shape[0]):
         _smooth_knn_dist_row(distances, i, target, n_iter, mean_distances, rho, sigma)
@@ -88,7 +126,7 @@ def smooth_knn_dist(distances, k, n_iter=64, bandwidth=1.0, mean_distance=-1.0):
     return sigma, rho
 
 
-@numba.njit(fastmath=True, cache=True)
+@numba.njit(fastmath=FASTMATH_FLAGS, cache=True)
 def smooth_knn_dist_serial(
     distances, k, n_iter=64, bandwidth=1.0, mean_distance=-1.0
 ):
@@ -100,7 +138,7 @@ def smooth_knn_dist_serial(
     if mean_distance >= 0.0:
         mean_distances = mean_distance
     else:
-        mean_distances = np.mean(distances)
+        mean_distances = _finite_mean(distances)
 
     for i in range(distances.shape[0]):
         _smooth_knn_dist_row(distances, i, target, n_iter, mean_distances, rho, sigma)
@@ -118,7 +156,7 @@ def smooth_knn_dist_serial(
         "val": numba.types.float32,
     },
     parallel=True,
-    fastmath=True,
+    fastmath=FASTMATH_FLAGS,
     cache=True,
 )
 def compute_membership_strengths(

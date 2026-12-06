@@ -1,6 +1,8 @@
 import numpy as np
 import numba
 
+from ._numba_flags import FASTMATH_FLAGS
+
 from tqdm import tqdm
 
 INT32_MIN = np.iinfo(np.int32).min + 1
@@ -16,7 +18,7 @@ def make_epochs_per_sample(weights, n_epochs):
 
 @numba.njit(
     "f4(f4[::1],f4[::1])",
-    fastmath=True,
+    fastmath=FASTMATH_FLAGS,
     cache=True,
     locals={
         "result": numba.types.float32,
@@ -46,17 +48,17 @@ def clip(val, lo, hi):
 
 
 @numba.njit(
-    "void(f4[:,::1],u4[::1],u4[::1],u4,f4[::1],u4,u1,f4,f4[::1],f4[::1],f4[::1],u1,f4)",
-    fastmath=True,
+    "void(f4[:,::1],u4[::1],u4[::1],u4,f4[::1],u4,u4,f4,f4[::1],f4[::1],f4[::1],i8,f4)",
+    fastmath=FASTMATH_FLAGS,
     parallel=True,
     cache=True,
     locals={
         "i": numba.uint32,
         "j": numba.uint32,
         "k": numba.uint32,
-        "di": numba.uint8,
-        "p": numba.uint8,
-        "n_neg_samples": numba.uint8,
+        "di": numba.intp,
+        "p": numba.intp,
+        "n_neg_samples": numba.intp,
         "dist_squared": numba.float32,
         "grad_coeff": numba.float32,
         "current": numba.float32[::1],
@@ -123,8 +125,8 @@ def node_embedding_epoch(
 
 
 @numba.njit(
-    "void(f4[:, ::1], u4[::1], u4[::1], u4, f4[::1], u4, u1, f4, f4[::1], f4[::1], f4[::1], u1, f4, f4, f4[:, ::1], u4[::1], u4)",
-    fastmath=True,
+    "void(f4[:, ::1], u4[::1], u4[::1], u4, f4[::1], u4, u4, f4, f4[::1], f4[::1], f4[::1], i8, f4, f4, f4[:, ::1], u4[::1], u4)",
+    fastmath=FASTMATH_FLAGS,
     parallel=True,
     cache=True,
     locals={
@@ -141,10 +143,9 @@ def node_embedding_epoch(
         "block_start": numba.types.intp,
         "block_end": numba.types.intp,
         "node_idx": numba.types.intp,
-        "d": numba.types.uint8,
-        "n": numba.types.uint8,
-        "p": numba.types.uint8,
-        "n_neg_samples": numba.types.uint8,
+        "d": numba.types.intp,
+        "p": numba.types.intp,
+        "n_neg_samples": numba.types.intp,
     },
 )
 def node_embedding_epoch_repr(
@@ -333,7 +334,7 @@ def node_embedding(
         del coo_graph
     n_vertices = np.uint32(graph.shape[0])
     block_size = max(1024, n_vertices // 8)
-    dim = np.uint8(embedding.shape[1])
+    dim = np.uint32(embedding.shape[1])
     alpha = np.float32(initial_alpha)
 
     for n in tqdm(range(n_epochs), **tqdm_kwds):
@@ -367,7 +368,7 @@ def node_embedding(
                 epochs_per_negative_sample,
                 epoch_of_next_negative_sample,
                 epoch_of_next_sample,
-                np.uint8(n),
+                np.int64(n),
                 np.float32(noise_level),
                 gamma_schedule[n],
                 updates,
