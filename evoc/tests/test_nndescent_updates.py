@@ -1,0 +1,164 @@
+"""Tests for the NN-descent graph-update machinery in ``common_nndescent``:
+one-sided update emission, update ownership and bucketing."""
+
+import numba
+import numpy as np
+import pytest
+
+from evoc.common_nndescent import (
+    apply_graph_update_array,
+    apply_sorted_graph_updates,
+    decode_update,
+    emit_sorted_update,
+    emit_update,
+    int32_bits_as_float32,
+    make_heap,
+    update_owner,
+)
+
+
+@numba.njit
+def _emit_one(p, q, d, thr_p, thr_q):
+    updates = np.zeros((1, 1, 3), dtype=np.float32)
+    n = emit_update(updates, 0, 0, p, q, d, thr_p, thr_q)
+    a, b, two_sided = decode_update(updates[0, 0, 0], updates[0, 0, 1])
+    return n, a, b, two_sided
+
+
+@pytest.mark.parametrize(
+    "thr_p, thr_q, expected",
+    [
+        (1.0, 1.0, (1, 3, 7, True)),  # both heaps can take it
+        (1.0, 0.1, (1, 3, 7, False)),  # only p's
+        (0.1, 1.0, (1, 7, 3, False)),  # only q's: q becomes the target
+        (0.1, 0.1, (0, None, None, None)),  # neither: not kept
+        (0.5, 0.5, (0, None, None, None)),  # ties cannot enter a heap
+    ],
+)
+def test_emit_update_sides(thr_p, thr_q, expected):
+    n, a, b, two_sided = _emit_one(3, 7, np.float32(0.5), thr_p, thr_q)
+    assert n == expected[0]
+    if n:
+        assert (a, b, two_sided) == expected[1:]
+
+
+def test_emit_update_vertex_zero():
+    # ~0 == -1: the other id 0 must still decode correctly
+    n, a, b, two_sided = _emit_one(5, 0, np.float32(0.5), 1.0, 0.1)
+    assert (n, a, b, two_sided) == (1, 5, 0, False)
+    n, a, b, two_sided = _emit_one(0, 5, np.float32(0.5), 0.1, 1.0)
+    assert (n, a, b, two_sided) == (1, 5, 0, False)
+
+
+def test_update_owner_in_range():
+    for n_vertices in [1, 7, 63, 64, 1000, 100_003]:
+        for n_threads in [1, 2, 3, 8, 12]:
+            owners = np.array(
+                [update_owner(v, n_vertices, n_threads) for v in range(n_vertices)]
+            )
+            assert owners.min() >= 0
+            assert owners.max() < n_threads
+
+
+def _random_heap(n_vertices, n_neighbors, rng):
+    heap = make_heap(n_vertices, n_neighbors)
+    # Partially filled heaps with finite thresholds, so some updates are
+    # rejected by one side, some by both
+    for i in range(n_vertices):
+        k = rng.randint(0, n_neighbors + 1)
+        others = rng.choice(np.delete(np.arange(n_vertices), i), k, replace=False)
+        dists = np.sort(rng.rand(k).astype(np.float32))[::-1]
+        heap[0][i, n_neighbors - k :] = others
+        heap[1][i, n_neighbors - k :] = dists
+    # max-heap order: largest first, -1 / inf slots at the front
+    order = np.argsort(-heap[1], axis=1, kind="stable")
+    heap = tuple(np.ascontiguousarray(np.take_along_axis(h, order, 1)) for h in heap)
+    return heap
+
+
+@numba.njit
+def _two_sided_updates(pairs, dists, thresholds, n_threads):
+    """The previous emission: every pair either side might take, two-sided."""
+    per_thread = pairs.shape[0] // n_threads + 1
+    updates = np.zeros((n_threads, per_thread, 3), dtype=np.float32)
+    counts = np.zeros(n_threads, dtype=np.int32)
+    for k in range(pairs.shape[0]):
+        t = k % n_threads
+        p, q = pairs[k, 0], pairs[k, 1]
+        if dists[k] < max(thresholds[p], thresholds[q]):
+            updates[t, counts[t], 0] = int32_bits_as_float32(p)
+            updates[t, counts[t], 1] = int32_bits_as_float32(q)
+            updates[t, counts[t], 2] = dists[k]
+            counts[t] += 1
+    return updates, counts
+
+
+@numba.njit
+def _one_sided_updates(pairs, dists, thresholds, n_threads):
+    per_thread = pairs.shape[0] // n_threads + 1
+    updates = np.zeros((n_threads, per_thread, 3), dtype=np.float32)
+    counts = np.zeros(n_threads, dtype=np.int32)
+    for k in range(pairs.shape[0]):
+        t = k % n_threads
+        p, q = pairs[k, 0], pairs[k, 1]
+        counts[t] = emit_update(
+            updates, t, counts[t], p, q, dists[k], thresholds[p], thresholds[q]
+        )
+    return updates, counts
+
+
+@numba.njit
+def _bucketed_updates(pairs, dists, thresholds, n_vertices, n_threads):
+    per_src = pairs.shape[0] // n_threads + 1
+    updates = np.zeros((n_threads, n_threads * per_src, 3), dtype=np.float32)
+    counts = np.zeros((n_threads, n_threads + 1), dtype=np.int32)
+    local_counts = np.zeros((n_threads, n_threads), dtype=np.int32)
+    for k in range(pairs.shape[0]):
+        t = k % n_threads
+        p, q = pairs[k, 0], pairs[k, 1]
+        emit_sorted_update(
+            updates,
+            local_counts[t],
+            t,
+            per_src,
+            p,
+            q,
+            dists[k],
+            thresholds[p],
+            thresholds[q],
+            n_vertices,
+            n_threads,
+        )
+    for t in range(n_threads):
+        for b in range(n_threads):
+            counts[b, t + 1] = local_counts[t, b]
+    return updates, counts
+
+
+@pytest.mark.parametrize("n_threads", [1, 3, 8])
+def test_one_sided_emission_gives_identical_heaps(n_threads):
+    rng = np.random.RandomState(n_threads)
+    n_vertices, n_neighbors = 300, 10
+    heap = _random_heap(n_vertices, n_neighbors, rng)
+    pairs = rng.randint(0, n_vertices, size=(5000, 2)).astype(np.int32)
+    pairs = pairs[pairs[:, 0] != pairs[:, 1]]
+    dists = rng.rand(pairs.shape[0]).astype(np.float32)
+    thresholds = heap[1][:, 0].copy()
+
+    reference = tuple(h.copy() for h in heap)
+    updates, counts = _two_sided_updates(pairs, dists, thresholds, n_threads)
+    n_ref = apply_graph_update_array(reference, updates, counts, n_threads)
+
+    one_sided = tuple(h.copy() for h in heap)
+    updates, counts = _one_sided_updates(pairs, dists, thresholds, n_threads)
+    n_one = apply_graph_update_array(one_sided, updates, counts, n_threads)
+
+    bucketed = tuple(h.copy() for h in heap)
+    updates, counts = _bucketed_updates(pairs, dists, thresholds, n_vertices, n_threads)
+    n_bucketed = apply_sorted_graph_updates(bucketed, updates, counts, n_threads)
+
+    assert n_ref > 0
+    assert n_one == n_ref and n_bucketed == n_ref
+    for a, b, c in zip(reference, one_sided, bucketed):
+        np.testing.assert_array_equal(a, b)
+        np.testing.assert_array_equal(a, c)

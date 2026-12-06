@@ -12,6 +12,9 @@ from .common_nndescent import (
     build_candidates_owner,
     apply_graph_update_array,
     apply_sorted_graph_updates,
+    apply_update_for_owner,
+    emit_update,
+    emit_sorted_update,
 )
 from .nested_parallelism import ENABLE_NESTED_PARALLELISM
 
@@ -462,14 +465,11 @@ def generate_leaf_updates_float(
                         break
 
                     d = fast_cosine(data_p, data[q])
-                    # Use max for better branch prediction than OR condition
-                    max_threshold = max(dist_thresholds[p], dist_thresholds[q])
-                    if d < max_threshold:
-                        if idx < max_updates:
-                            updates[t, idx, 0] = int32_bits_as_float32(p)
-                            updates[t, idx, 1] = int32_bits_as_float32(q)
-                            updates[t, idx, 2] = d
-                            idx += 1
+                    # One-sided where only one heap can take it (see emit_update)
+                    if idx < max_updates:
+                        idx = emit_update(
+                            updates, t, idx, p, q, d, dist_thresholds[p], dist_thresholds[q]
+                        )
 
         n_updates_per_thread[t] = idx
 
@@ -512,7 +512,6 @@ def init_rp_tree_float(data, current_graph, leaf_array, n_threads):
     updates = np.zeros((n_threads, updates_per_thread, 3), dtype=np.float32)
     n_updates_per_thread = np.zeros(n_threads, dtype=np.int32)
     n_vertices = current_graph[0].shape[0]
-    vertex_block_size = n_vertices // n_threads + 1
 
     for i in range(n_blocks + 1):
         block_start = i * block_size
@@ -526,35 +525,19 @@ def init_rp_tree_float(data, current_graph, leaf_array, n_threads):
         )
 
         for t in numba.prange(n_threads):
-            block_start = t * vertex_block_size
-            block_end = min(block_start + vertex_block_size, n_vertices)
-
             for j in range(n_threads):
                 for k in range(n_updates_per_thread[j]):
-                    p = float32_bits_as_int32(updates[j, k, 0])
-
-                    if p == -1:
-                        continue
-
-                    q = float32_bits_as_int32(updates[j, k, 1])
-                    d = np.float32(updates[j, k, 2])
-
-                    if p >= block_start and p < block_end:
-                        flagged_heap_push(
-                            current_graph[1][p],
-                            current_graph[0][p],
-                            current_graph[2][p],
-                            d,
-                            q,
-                        )
-                    if q >= block_start and q < block_end:
-                        flagged_heap_push(
-                            current_graph[1][q],
-                            current_graph[0][q],
-                            current_graph[2][q],
-                            d,
-                            p,
-                        )
+                    apply_update_for_owner(
+                        current_graph[1],
+                        current_graph[0],
+                        current_graph[2],
+                        updates[j, k, 0],
+                        updates[j, k, 1],
+                        np.float32(updates[j, k, 2]),
+                        t,
+                        n_vertices,
+                        n_threads,
+                    )
 
 
 @numba.njit(
@@ -659,16 +642,9 @@ def generate_graph_update_array_float_basic(
                     # Compute distance once
                     d = fast_cosine(data_p, data[q])
 
-                    # Use max for better branch prediction than OR condition
-                    dist_thresh_q = dist_thresholds[q]
-                    max_threshold = max(dist_thresh_p, dist_thresh_q)
-                    threshold_check = d <= max_threshold
-
-                    if threshold_check:
-                        update_array[t, idx, 0] = int32_bits_as_float32(p)
-                        update_array[t, idx, 1] = int32_bits_as_float32(q)
-                        update_array[t, idx, 2] = d
-                        idx += 1
+                    idx = emit_update(
+                        update_array, t, idx, p, q, d, dist_thresh_p, dist_thresholds[q]
+                    )
 
                 for k in range(max_old_candidates):
                     if idx >= max_updates:
@@ -679,15 +655,9 @@ def generate_graph_update_array_float_basic(
                         continue
 
                     d = fast_cosine(data_p, data[q])
-                    dist_thresh_q = dist_thresholds[q]
-                    max_threshold = max(dist_thresh_p, dist_thresh_q)
-                    threshold_check = d <= max_threshold
-
-                    if threshold_check:
-                        update_array[t, idx, 0] = int32_bits_as_float32(p)
-                        update_array[t, idx, 1] = int32_bits_as_float32(q)
-                        update_array[t, idx, 2] = d
-                        idx += 1
+                    idx = emit_update(
+                        update_array, t, idx, p, q, d, dist_thresh_p, dist_thresholds[q]
+                    )
 
         n_updates_per_thread[t] = idx
 
@@ -780,15 +750,9 @@ def generate_graph_update_array_float(
                             continue
 
                         d = fast_cosine(data_p, data[q])
-                        dist_thresh_q = dist_thresholds[q]
-                        max_threshold = max(dist_thresh_p, dist_thresh_q)
-                        threshold_check = d <= max_threshold
-
-                        if threshold_check:
-                            update_array[t, idx, 0] = int32_bits_as_float32(p)
-                            update_array[t, idx, 1] = int32_bits_as_float32(q)
-                            update_array[t, idx, 2] = d
-                            idx += 1
+                        idx = emit_update(
+                            update_array, t, idx, p, q, d, dist_thresh_p, dist_thresholds[q]
+                        )
 
                     # Compare with candidates in future working sets
                     for k in range(new_end, max_new_candidates):
@@ -800,15 +764,9 @@ def generate_graph_update_array_float(
                             continue
 
                         d = fast_cosine(data_p, data[q])
-                        dist_thresh_q = dist_thresholds[q]
-                        max_threshold = max(dist_thresh_p, dist_thresh_q)
-                        threshold_check = d <= max_threshold
-
-                        if threshold_check:
-                            update_array[t, idx, 0] = int32_bits_as_float32(p)
-                            update_array[t, idx, 1] = int32_bits_as_float32(q)
-                            update_array[t, idx, 2] = d
-                            idx += 1
+                        idx = emit_update(
+                            update_array, t, idx, p, q, d, dist_thresh_p, dist_thresholds[q]
+                        )
 
                     # Compare with old candidates in working set chunks
                     old_start = 0
@@ -824,15 +782,9 @@ def generate_graph_update_array_float(
                                 continue
 
                             d = fast_cosine(data_p, data[q])
-                            dist_thresh_q = dist_thresholds[q]
-                            max_threshold = max(dist_thresh_p, dist_thresh_q)
-                            threshold_check = d <= max_threshold
-
-                            if threshold_check:
-                                update_array[t, idx, 0] = int32_bits_as_float32(p)
-                                update_array[t, idx, 1] = int32_bits_as_float32(q)
-                                update_array[t, idx, 2] = d
-                                idx += 1
+                            idx = emit_update(
+                                update_array, t, idx, p, q, d, dist_thresh_p, dist_thresholds[q]
+                            )
 
                         old_start = old_end
 
@@ -898,7 +850,6 @@ def generate_sorted_graph_update_array_float(
     max_old_candidates = old_candidate_block.shape[1]
     rows_per_thread = (block_size_candidates // n_threads) + 1
     n_vertices = data.shape[0]
-    vertex_block_size = n_vertices // n_threads + 1
     max_updates = update_array.shape[1]
     max_updates_per_src_thread = max_updates // n_threads
     dim = data.shape[1]
@@ -924,9 +875,6 @@ def generate_sorted_graph_update_array_float(
 
                 data_p = data[p]
                 dist_thresh_p = dist_thresholds[p]
-                p_block = p // vertex_block_size
-                if p_block >= n_threads:
-                    p_block = n_threads - 1
 
                 # Partners: later new candidates, then old candidates
                 n_new_after = max_new_candidates - j - 1
@@ -971,31 +919,19 @@ def generate_sorted_graph_update_array_float(
                     for rr in range(n_found):
                         q = partners[rr]
                         d = partner_dists[rr]
-                        dist_thresh_q = dist_thresholds[q]
-                        max_threshold = max(dist_thresh_p, dist_thresh_q)
-
-                        if d <= max_threshold:
-                            q_block = q // vertex_block_size
-                            if q_block >= n_threads:
-                                q_block = n_threads - 1
-
-                            bucket_idx = local_counts[p_block]
-                            write_idx = t * max_updates_per_src_thread + bucket_idx
-                            if bucket_idx < max_updates_per_src_thread:
-                                update_array[p_block, write_idx, 0] = int32_bits_as_float32(p)
-                                update_array[p_block, write_idx, 1] = int32_bits_as_float32(q)
-                                update_array[p_block, write_idx, 2] = d
-                                local_counts[p_block] += 1
-
-                            # If q is in a different block, also place in q's bucket
-                            if q_block != p_block:
-                                bucket_idx = local_counts[q_block]
-                                write_idx = t * max_updates_per_src_thread + bucket_idx
-                                if bucket_idx < max_updates_per_src_thread:
-                                    update_array[q_block, write_idx, 0] = int32_bits_as_float32(p)
-                                    update_array[q_block, write_idx, 1] = int32_bits_as_float32(q)
-                                    update_array[q_block, write_idx, 2] = d
-                                    local_counts[q_block] += 1
+                        emit_sorted_update(
+                            update_array,
+                            local_counts,
+                            t,
+                            max_updates_per_src_thread,
+                            p,
+                            q,
+                            d,
+                            dist_thresh_p,
+                            dist_thresholds[q],
+                            n_vertices,
+                            n_threads,
+                        )
 
         # Record total updates generated by this thread for each bucket
         for b in range(n_threads):
