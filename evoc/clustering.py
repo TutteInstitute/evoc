@@ -43,13 +43,46 @@ from .prediction import (
     membership_weights,
     predict_from_positions,
     query_bandwidths,
-    refine_positions,
+    layout_options,
+    refine_like_fit,
     stack_layers,
     tree_arrays,
     vote_scores,
     weighted_positions,
 )
 from .search.kernels import prepare_data
+
+# node_embedding options that evoc_clusters / EVoC pass through
+# ``node_embedding_kwds``; everything else node_embedding takes is set by the
+# pipeline itself.
+NODE_EMBEDDING_OPTIONS = (
+    "optimizer",
+    "gradient_cap",
+    "repulsion_strength",
+    "use_lookup_table",
+    "negative_selection_range",
+    "exclude_graph_neighbors",
+    "negative_sample_scale",
+    "negative_scale_adaptation_samples",
+    "adam_alpha",
+    "init_rescale",
+    "init_scale_factor",
+)
+
+
+def check_node_embedding_kwds(node_embedding_kwds):
+    """A validated copy of ``node_embedding_kwds`` (empty for None)."""
+    if node_embedding_kwds is None:
+        return {}
+    if not isinstance(node_embedding_kwds, dict):
+        raise ValueError("node_embedding_kwds should be a dict or None")
+    unknown = sorted(set(node_embedding_kwds) - set(NODE_EMBEDDING_OPTIONS))
+    if unknown:
+        raise ValueError(
+            f"Unknown node_embedding_kwds {unknown}; supported options are "
+            f"{', '.join(NODE_EMBEDDING_OPTIONS)}"
+        )
+    return dict(node_embedding_kwds)
 
 
 @contextmanager
@@ -350,6 +383,7 @@ def evoc_clusters(
     max_layers=10,
     n_label_prop_iter=20,
     prediction_data=False,
+    node_embedding_kwds=None,
 ):
     """Cluster data using the EVoC algorithm.
 
@@ -454,6 +488,18 @@ def evoc_clusters(
         clusters and to update the clustering. Clustering results are the same
         either way.
 
+    node_embedding_kwds : dict or None, default=None
+        Optional layout options passed to
+        :func:`evoc.node_embedding.node_embedding`: ``optimizer``
+        ('momentum', 'legacy_hogwild' or 'adam'; by default 'momentum' when
+        ``reproducible_flag`` is set, else 'legacy_hogwild'),
+        ``gradient_cap``, ``repulsion_strength``, ``use_lookup_table``,
+        ``negative_selection_range``, ``exclude_graph_neighbors``,
+        ``negative_sample_scale``, ``negative_scale_adaptation_samples``,
+        ``adam_alpha``, ``init_rescale`` and ``init_scale_factor``. They are
+        recorded in the prediction data, so ``predict`` and ``update`` refine
+        positions with the same optimizer and repulsion.
+
     Returns
     -------
 
@@ -483,6 +529,7 @@ def evoc_clusters(
             f"node_embedding_init should be 'label_prop' or None, not {node_embedding_init!r}"
         )
 
+    layout_kwds = check_node_embedding_kwds(node_embedding_kwds)
     if random_state is None:
         random_state = np.random.RandomState()
 
@@ -528,6 +575,7 @@ def evoc_clusters(
         verbose=False,
         reproducible_flag=reproducible_flag,
         initial_alpha=0.1,
+        **layout_kwds,
     )
 
     if return_duplicates:
@@ -589,6 +637,7 @@ def evoc_clusters(
                     min_similarity_threshold=min_similarity_threshold,
                     max_layers=max_layers,
                     reproducible_flag=reproducible_flag,
+                    node_embedding_kwds=layout_kwds,
                 ),
             )
         )
@@ -693,6 +742,13 @@ class EVoC(BaseEstimator, ClusterMixin):
         trees, so it uses roughly as much extra memory as the training data. The
         clustering results are the same either way.
 
+    node_embedding_kwds : dict or None, default=None
+        Optional layout options for the node embedding (``optimizer``,
+        ``gradient_cap``, ``repulsion_strength``, ``use_lookup_table``,
+        ``negative_selection_range``, ``exclude_graph_neighbors``, ...); see
+        :func:`evoc_clusters`. None keeps the default layout. ``predict``,
+        ``embed`` and ``update`` follow the same options.
+
     Attributes
     ----------
 
@@ -762,6 +818,7 @@ class EVoC(BaseEstimator, ClusterMixin):
         max_layers: int = 10,
         n_label_prop_iter=20,
         prediction_data: bool = False,
+        node_embedding_kwds: dict | None = None,
     ) -> None:
         self.n_neighbors = n_neighbors
         self.noise_level = noise_level
@@ -779,6 +836,7 @@ class EVoC(BaseEstimator, ClusterMixin):
         self.max_layers = max_layers
         self.n_label_prop_iter = n_label_prop_iter
         self.prediction_data = prediction_data
+        self.node_embedding_kwds = node_embedding_kwds
 
     def fit_predict(self, X, y=None, **fit_params):
         """Fit the model to the data and return the clustering labels.
@@ -835,6 +893,7 @@ class EVoC(BaseEstimator, ClusterMixin):
             max_layers=self.max_layers,
             n_label_prop_iter=self.n_label_prop_iter,
             prediction_data=self.prediction_data,
+            node_embedding_kwds=self.node_embedding_kwds,
         )
         (
             self.cluster_layers_,
@@ -1253,7 +1312,7 @@ class EVoC(BaseEstimator, ClusterMixin):
             seed = check_random_state(self.random_state).randint(
                 0, np.iinfo(np.int32).max
             )
-            positions = refine_positions(
+            positions = refine_like_fit(
                 positions,
                 indices,
                 weights,
@@ -1263,6 +1322,7 @@ class EVoC(BaseEstimator, ClusterMixin):
                 float(pdata.params["noise_level"]),
                 1.0,
                 np.uint64(seed),
+                layout_options(pdata.params),
             )
         return positions
 
@@ -1376,7 +1436,9 @@ class EVoC(BaseEstimator, ClusterMixin):
         initial_alpha : float or None, default=None
             The initial learning rate for the optimization; defaults to 0.1 for
             ``optimize="new"`` and 0.01 for ``optimize="all"``. Lower values move
-            existing samples less.
+            existing samples less. If the model was fit with
+            ``node_embedding_kwds={"optimizer": "adam"}``, the update uses Adam
+            with its learning rate scaled by ``initial_alpha / 0.1``.
 
         epsilon : float, default=0.2
             Controls the accuracy/speed trade-off of the search for new samples'
@@ -1501,7 +1563,7 @@ class EVoC(BaseEstimator, ClusterMixin):
                 embedding = np.ascontiguousarray(initial, dtype=np.float32)
                 if n_epochs is None:
                     n_epochs = 0
-                refine_positions(
+                refine_like_fit(
                     embedding[n_old:],
                     np.ascontiguousarray(nn_inds[n_old:, 1:], dtype=np.int32),
                     new_weights,
@@ -1511,10 +1573,19 @@ class EVoC(BaseEstimator, ClusterMixin):
                     float(params["noise_level"]),
                     1.0,
                     np.uint64(rng.randint(0, np.iinfo(np.int32).max)),
+                    layout_options(params),
                 )
             else:
                 if n_epochs is None:
                     n_epochs = max(10, int(round(0.4 * params["n_epochs"])))
+                layout_kwds = layout_options(params)
+                # The warm start is already at the fit's scale, and Adam's
+                # learning rate follows initial_alpha relative to the fit's 0.1
+                layout_kwds.pop("init_rescale", None)
+                if layout_kwds.get("optimizer") == "adam":
+                    layout_kwds["adam_alpha"] = (
+                        float(layout_kwds.get("adam_alpha", 1.0)) * initial_alpha / 0.1
+                    )
                 embedding = node_embedding(
                     graph,
                     n_components=params["n_components"],
@@ -1526,6 +1597,7 @@ class EVoC(BaseEstimator, ClusterMixin):
                     verbose=False,
                     reproducible_flag=params["reproducible_flag"],
                     initial_alpha=initial_alpha,
+                    **layout_kwds,
                 )
             layers, strengths, persistence, hierarchy, core_distances = (
                 cluster_embedding(
@@ -1564,7 +1636,7 @@ class EVoC(BaseEstimator, ClusterMixin):
         else:
             # Keep the existing samples' positions and labels; place the new
             # samples by refining their positions against the fixed embedding
-            new_positions = refine_positions(
+            new_positions = refine_like_fit(
                 np.ascontiguousarray(initial[n_old:]),
                 np.ascontiguousarray(nn_inds[n_old:, 1:], dtype=np.int32),
                 new_weights,
@@ -1574,6 +1646,7 @@ class EVoC(BaseEstimator, ClusterMixin):
                 float(params["noise_level"]),
                 1.0,
                 np.uint64(rng.randint(0, np.iinfo(np.int32).max)),
+                layout_options(params),
             )
             embedding = np.vstack([pdata.embedding, new_positions]).astype(
                 np.float32
