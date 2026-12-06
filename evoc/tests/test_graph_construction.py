@@ -84,3 +84,78 @@ def test_neighbor_graph_matrix_with_missing_neighbours():
     graph = neighbor_graph_matrix(k, indices, distances)
     assert np.all(np.isfinite(graph.data))
     assert np.all((graph.data > 0) & (graph.data <= 1.0 + 1e-6))
+
+
+def _scipy_neighbor_graph(n_neighbors, knn_indices, knn_dists, symmetrize=True):
+    """The previous serial scipy implementation of neighbor_graph_matrix."""
+    from scipy.sparse import coo_array
+
+    knn_dists = knn_dists.astype(np.float32)
+    sigmas, rhos = smooth_knn_dist(knn_dists, float(n_neighbors))
+    rows, cols, vals = compute_membership_strengths(knn_indices, knn_dists, sigmas, rhos)
+    result = coo_array(
+        (vals, (rows, cols)),
+        shape=(knn_indices.shape[0], knn_indices.shape[0]),
+        dtype=np.float32,
+    )
+    result.eliminate_zeros()
+    if symmetrize:
+        transpose = result.transpose()
+        result = result + transpose - result.multiply(transpose)
+    else:
+        result = result.tocsr()
+    result.eliminate_zeros()
+    return result
+
+
+def _random_knn(rng, n, k):
+    indices = np.empty((n, k), dtype=np.int32)
+    indices[:, 0] = np.arange(n)
+    for i in range(n):
+        others = np.delete(np.arange(n), i)
+        # Neighbours near i, so many edges are reciprocal
+        near = others[np.argsort(np.abs(others - i) + rng.randint(0, 20, size=n - 1))]
+        indices[i, 1:] = near[: k - 1]
+    distances = np.sort(rng.uniform(0.1, 2.0, size=(n, k)).astype(np.float32), axis=1)
+    distances[:, 0] = 0.0
+    return indices, distances
+
+
+def test_neighbor_graph_matrix_matches_scipy_union():
+    from scipy.sparse import csr_array
+
+    rng = np.random.RandomState(3)
+    n, k = 1000, 12
+    indices, distances = _random_knn(rng, n, k)
+    # missing neighbours, infinite distances, duplicate rows
+    indices[5, -3:] = -1
+    distances[5, -3:] = np.inf
+    distances[17, -1] = np.inf
+    distances[40, 1:4] = distances[40, 1]
+    distances[41] = 0.0
+    for symmetrize in (True, False):
+        graph = neighbor_graph_matrix(k, indices, distances, symmetrize)
+        reference = _scipy_neighbor_graph(k, indices, distances, symmetrize)
+        assert isinstance(graph, csr_array)
+        assert graph.dtype == np.float32
+        assert graph.has_sorted_indices
+        reference.sort_indices()
+        np.testing.assert_array_equal(graph.indptr, reference.indptr)
+        np.testing.assert_array_equal(graph.indices, reference.indices)
+        np.testing.assert_allclose(graph.data, reference.data, rtol=0, atol=1e-6)
+        if symmetrize:
+            assert abs(graph - graph.T).max() == 0.0
+
+
+def test_neighbor_graph_matrix_sums_duplicate_neighbours():
+    # A neighbour listed twice in a row: scipy's COO to CSR conversion sums them
+    rng = np.random.RandomState(4)
+    n, k = 200, 8
+    indices, distances = _random_knn(rng, n, k)
+    indices[7, 3] = indices[7, 2]
+    for symmetrize in (True, False):
+        graph = neighbor_graph_matrix(k, indices, distances, symmetrize)
+        reference = _scipy_neighbor_graph(k, indices, distances, symmetrize)
+        reference.sort_indices()
+        np.testing.assert_array_equal(graph.indices, reference.indices)
+        np.testing.assert_allclose(graph.data, reference.data, rtol=0, atol=1e-6)
