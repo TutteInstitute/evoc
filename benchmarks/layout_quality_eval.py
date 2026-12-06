@@ -1,0 +1,476 @@
+"""Grid evaluation of node-embedding (layout) options for EVoC clustering quality.
+
+For each dataset and seed, the k-NN graph, fuzzy graph and label-propagation
+initialisation are computed once (exactly as ``evoc_clusters`` does). Then for
+each layout config, ``node_embedding`` runs from a copy of that initialisation
+and the same random state, and ``cluster_embedding`` clusters the result.
+
+Configs are dicts of keyword arguments for ``evoc.node_embedding.node_embedding``
+on top of the ones ``evoc_clusters`` passes, plus a ``"name"`` and an optional
+``"cluster"`` dict of ``cluster_embedding`` overrides, e.g.::
+
+    [{"name": "default"},
+     {"name": "adam-tanh-rep4", "optimizer": "adam", "gradient_cap": "tanh",
+      "repulsion_strength": 4.0},
+     {"name": "hardneg", "optimizer": "adam", "negative_selection_range": 0.1,
+      "exclude_graph_neighbors": true}]
+
+Planned options (``optimizer``: 'momentum' | 'adam' | 'legacy_hogwild',
+``gradient_cap``: 'clip' | 'tanh', ``repulsion_strength``,
+``negative_selection_range`` as a fraction of n, ``exclude_graph_neighbors``,
+``use_lookup_table``) are passed only if ``node_embedding``'s signature has
+them; a config that needs an option it doesn't have is skipped and listed.
+So the default grid runs today (baseline plus options that exist already) and
+picks up the new options as they land.
+
+Reported per dataset and config (mean ± std over seeds):
+
+* ARI / AMI with the labels for the layer whose cluster count is closest to
+  the number of classes and for the best layer (highest ARI), each both with
+  noise counted as its own class and on clustered points only (with coverage);
+* number of layers and clusters; ARI between seeds (closest-to-class-count
+  layer of one seed against the layer of the other with the closest cluster
+  count, over all ordered pairs);
+* the fraction of each point's k-NN-graph neighbours (k=15, excluding itself)
+  found among its 15 nearest neighbours in the embedding;
+* silhouette of the closest layer on non-noise points in the embedding (sampled
+  to 10,000 points); layout and clustering time.
+
+Usage::
+
+    python benchmarks/layout_quality_eval.py \\
+        [--datasets mnist fashion npy:X.npy:y.npy] [--seeds 3] \\
+        [--configs grid.json | '<json list>' | grid.py (defines CONFIGS)] \\
+        [--names default adam-tanh] [--order shuffled|sorted] [--n-threads 8] \\
+        [--max-rows 10000] [--json out.json]
+"""
+import argparse
+import ast
+import copy
+import inspect
+import json
+import os
+import runpy
+import sys
+import time
+
+import numba
+import numpy as np
+from sklearn.metrics import (
+    adjusted_mutual_info_score,
+    adjusted_rand_score,
+    silhouette_score,
+)
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from fit_stage_bench import (  # noqa: E402
+    StageRecorder,
+    add_common_args,
+    build_graph_and_init,
+    clustering_kwargs,
+    dataset_name,
+    embedding_kwargs,
+    evoc_defaults,
+    filter_kwargs,
+    git_revision,
+    load_dataset,
+    run_metadata,
+    write_json,
+)
+from predict_update_bench import closest_layer, mean_std, n_clusters, table  # noqa: E402
+
+from evoc.clustering import cluster_embedding  # noqa: E402
+from evoc.node_embedding import node_embedding  # noqa: E402
+from evoc.numba_kdtree import build_kdtree, parallel_tree_query  # noqa: E402
+
+PLANNED = dict(optimizer="adam", gradient_cap="tanh")
+DEFAULT_CONFIGS = (
+    [
+        {"name": "default"},
+        {"name": "neg-rate-2", "negative_sample_rate": 2.0},
+        {"name": "neg-rate-4", "negative_sample_rate": 4.0},
+        {"name": "epochs-100", "n_epochs": 100},
+        {"name": "legacy-hogwild", "optimizer": "legacy_hogwild"},
+        {"name": "momentum-clip", "optimizer": "momentum", "gradient_cap": "clip"},
+        {"name": "momentum-tanh", "optimizer": "momentum", "gradient_cap": "tanh"},
+        {"name": "adam-clip", "optimizer": "adam", "gradient_cap": "clip"},
+    ]
+    + [
+        {"name": f"adam-tanh-rep{r:g}", **PLANNED, "repulsion_strength": float(r)}
+        for r in (1, 2, 4, 8)
+    ]
+    + [
+        {
+            "name": f"adam-tanh-rep{r:g}-hardneg",
+            **PLANNED,
+            "repulsion_strength": float(r),
+            "negative_selection_range": 0.1,
+            "exclude_graph_neighbors": True,
+        }
+        for r in (1, 2, 4, 8)
+    ]
+    + [
+        {"name": "adam-tanh-rep2-lut", **PLANNED, "repulsion_strength": 2.0,
+         "use_lookup_table": True},
+    ]
+)
+RESERVED = ("name", "cluster")
+
+
+# --------------------------------------------------------------------- configs
+def load_configs(spec):
+    """Configs from a JSON file, a Python file defining ``CONFIGS``, or an
+    inline JSON / Python-literal list of dicts."""
+    if spec is None:
+        configs = copy.deepcopy(DEFAULT_CONFIGS)
+    elif os.path.exists(os.path.expanduser(spec)):
+        path = os.path.expanduser(spec)
+        if path.endswith(".py"):
+            configs = runpy.run_path(path)["CONFIGS"]
+        else:
+            with open(path) as f:
+                configs = json.load(f)
+    else:
+        try:
+            configs = json.loads(spec)
+        except json.JSONDecodeError:
+            configs = ast.literal_eval(spec)
+    if isinstance(configs, dict):
+        configs = [configs]
+    for i, config in enumerate(configs):
+        config.setdefault(
+            "name",
+            ",".join(f"{k}={v}" for k, v in config.items() if k not in RESERVED)
+            or f"config-{i}",
+        )
+    return configs
+
+
+def split_configs(configs):
+    """Configs that ``node_embedding`` (and ``cluster_embedding``) can run now,
+    and ``(name, missing options)`` for the rest."""
+    runnable, skipped = [], []
+    for config in configs:
+        layout = {k: v for k, v in config.items() if k not in RESERVED}
+        cluster = config.get("cluster", {})
+        missing = sorted(set(layout) - set(filter_kwargs(node_embedding, layout)))
+        missing += sorted(
+            "cluster." + k
+            for k in set(cluster) - set(filter_kwargs(cluster_embedding, cluster))
+        )
+        if missing:
+            skipped.append((config["name"], missing))
+        else:
+            runnable.append(config)
+    return runnable, skipped
+
+
+# --------------------------------------------------------------------- metrics
+def label_scores(y, labels, ami=True):
+    """ARI (and AMI) with noise as its own class, and on clustered points only."""
+    clustered = labels >= 0
+    out = dict(
+        ari=adjusted_rand_score(y, labels),
+        coverage=float(clustered.mean()),
+        clusters=n_clusters(labels),
+    )
+    if clustered.sum() > 1:
+        out["ari_clustered"] = adjusted_rand_score(y[clustered], labels[clustered])
+    else:
+        out["ari_clustered"] = np.nan
+    if ami:
+        out["ami"] = adjusted_mutual_info_score(y, labels)
+        out["ami_clustered"] = (
+            adjusted_mutual_info_score(y[clustered], labels[clustered])
+            if clustered.sum() > 1
+            else np.nan
+        )
+    return out
+
+
+def knn_preservation(nn_inds, embedding, k=15, chunk=100_000):
+    """Fraction of k-NN-graph neighbours (excluding self) that are among each
+    point's ``k`` nearest neighbours (excluding self) in the embedding."""
+    emb = np.ascontiguousarray(embedding, dtype=np.float32)
+    _, emb_inds = parallel_tree_query(build_kdtree(emb), emb, np.int64(k + 1), False)
+    n = emb.shape[0]
+    found = total = 0
+    for start in range(0, n, chunk):
+        stop = min(start + chunk, n)
+        own = np.arange(start, stop)[:, None]
+        e = emb_inds[start:stop]
+        # Drop self (put non-self first, stably), keep k
+        order = np.argsort(e == own, axis=1, kind="stable")
+        e = np.take_along_axis(e, order, axis=1)[:, :k]
+        g = nn_inds[start:stop]
+        valid = (g >= 0) & (g != own)
+        hit = (g[:, :, None] == e[:, None, :]).any(axis=2) & valid
+        found += int(hit.sum())
+        total += int(valid.sum())
+    return found / max(total, 1)
+
+
+def silhouette(embedding, labels, sample_size=10_000):
+    clustered = labels >= 0
+    if n_clusters(labels) < 2 or clustered.sum() < 3:
+        return np.nan
+    return float(
+        silhouette_score(
+            embedding[clustered],
+            labels[clustered],
+            sample_size=min(sample_size, int(clustered.sum())),
+            random_state=0,
+        )
+    )
+
+
+def evaluate(y, embedding, layers, nn_inds):
+    best_by_class_count = closest_layer(y, layers)
+    aris = [adjusted_rand_score(y, l) for l in layers]
+    best = int(np.argmax(aris))
+    closest = label_scores(y, layers[best_by_class_count])
+    best_scores = (
+        closest if best == best_by_class_count else label_scores(y, layers[best])
+    )
+    return dict(
+        n_layers=len(layers),
+        layer_clusters=[n_clusters(l) for l in layers],
+        closest_layer=int(best_by_class_count),
+        closest=closest,
+        best_layer=best,
+        best=best_scores,
+        knn_preserved=knn_preservation(nn_inds, embedding),
+        silhouette=silhouette(embedding, layers[best_by_class_count]),
+    )
+
+
+def seed_agreement(per_seed_layers, y):
+    """ARI between seeds: each seed's closest-to-class-count layer against the
+    other seed's layer with the closest number of clusters."""
+    scores = []
+    for i, layers_i in enumerate(per_seed_layers):
+        target = layers_i[closest_layer(y, layers_i)]
+        for j, layers_j in enumerate(per_seed_layers):
+            if i != j:
+                scores.append(
+                    adjusted_rand_score(target, layers_j[closest_layer(target, layers_j)])
+                )
+    return scores
+
+
+# ------------------------------------------------------------------------ main
+def run_layout(prep, rs_state, params, config):
+    random_state = np.random.RandomState()
+    random_state.set_state(rs_state)
+    kwargs = embedding_kwargs(
+        prep["n_components"], prep["init"].copy(), random_state, params
+    )
+    kwargs.update({k: v for k, v in config.items() if k not in RESERVED})
+    start = time.perf_counter()
+    embedding = node_embedding(prep["graph"], **filter_kwargs(node_embedding, kwargs))
+    layout_time = time.perf_counter() - start
+    cluster_args = clustering_kwargs(params)
+    cluster_args.update(config.get("cluster", {}))
+    start = time.perf_counter()
+    layers = cluster_embedding(embedding, **cluster_args)[0]
+    cluster_time = time.perf_counter() - start
+    return embedding, layers, layout_time, cluster_time
+
+
+def prepare(X, seed, params, recorder=None):
+    random_state = np.random.RandomState(seed)
+    prep = build_graph_and_init(X, random_state, params, recorder or StageRecorder())
+    return prep, random_state.get_state()
+
+
+def bench_dataset(spec, args, params, configs):
+    name = dataset_name(spec)
+    X, y = load_dataset(spec, args.data_dir, args.max_rows, args.order)
+    print(f"{name}: {X.shape} {X.dtype}, {n_clusters(y)} classes", flush=True)
+    if not args.no_warmup:
+        start = time.perf_counter()
+        rows = np.random.RandomState(12345).choice(
+            X.shape[0], min(3000, X.shape[0]), replace=False
+        )
+        prep, state = prepare(np.ascontiguousarray(X[rows]), 12345, params)
+        for config in configs:
+            run_layout(prep, state, params, config)
+        print(f"  warm-up {time.perf_counter() - start:.1f}s", flush=True)
+
+    runs, prep_rows = [], []
+    layers_by_config = {c["name"]: [] for c in configs}
+    for seed in range(args.seeds):
+        recorder = StageRecorder()
+        prep, state = prepare(X, seed, params, recorder)
+        prep_rows.append(recorder.times)
+        for config in configs:
+            embedding, layers, layout_time, cluster_time = run_layout(
+                prep, state, params, config
+            )
+            metrics = evaluate(y, embedding, layers, prep["nn_inds"])
+            layers_by_config[config["name"]].append(layers)
+            runs.append(
+                dict(
+                    dataset=name,
+                    spec=spec,
+                    seed=seed,
+                    n=X.shape[0],
+                    n_classes=n_clusters(y),
+                    order=args.order,
+                    config=config["name"],
+                    params={k: v for k, v in config.items() if k != "name"},
+                    layout_time=layout_time,
+                    cluster_time=cluster_time,
+                    **metrics,
+                )
+            )
+            c, b = metrics["closest"], metrics["best"]
+            print(
+                f"  seed {seed} {config['name']}: layout {layout_time:.2f}s, "
+                f"ARI {c['ari']:.3f} (best {b['ari']:.3f}), "
+                f"clustered ARI {c['ari_clustered']:.3f} @ {c['coverage']:.2f}, "
+                f"kNN {metrics['knn_preserved']:.3f}",
+                flush=True,
+            )
+    agreement = {
+        cname: seed_agreement(layers, y) for cname, layers in layers_by_config.items()
+    }
+    prep_times = {s: [t[s] for t in prep_rows] for s in prep_rows[0]}
+    return runs, agreement, prep_times
+
+
+def summary_rows(runs, agreement):
+    groups = {}
+    for run in runs:
+        groups.setdefault((run["dataset"], run["config"]), []).append(run)
+    quality, other = [], []
+    for (name, cname), rs in groups.items():
+        def ms(get, fmt="{:.3f}"):
+            return mean_std([get(r) for r in rs], fmt)
+
+        quality.append(
+            [
+                name,
+                cname,
+                " / ".join(str(r["closest"]["clusters"]) for r in rs),
+                ms(lambda r: r["closest"]["ari"]),
+                ms(lambda r: r["closest"]["ami"]),
+                ms(lambda r: r["closest"]["ari_clustered"]),
+                ms(lambda r: r["closest"]["ami_clustered"]),
+                ms(lambda r: r["closest"]["coverage"]),
+                " / ".join(str(r["best"]["clusters"]) for r in rs),
+                ms(lambda r: r["best"]["ari"]),
+                ms(lambda r: r["best"]["ami"]),
+                ms(lambda r: r["best"]["ari_clustered"]),
+                ms(lambda r: r["best"]["ami_clustered"]),
+                ms(lambda r: r["best"]["coverage"]),
+            ]
+        )
+        scores = agreement.get((name, cname), [])
+        other.append(
+            [
+                name,
+                cname,
+                ms(lambda r: r["n_layers"], "{:.1f}"),
+                " / ".join(
+                    ",".join(str(c) for c in r["layer_clusters"]) for r in rs
+                ),
+                mean_std(scores) if scores else "",
+                ms(lambda r: r["knn_preserved"]),
+                ms(lambda r: r["silhouette"]),
+                ms(lambda r: r["layout_time"], "{:.2f}"),
+                ms(lambda r: r["cluster_time"], "{:.2f}"),
+            ]
+        )
+    return quality, other
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    add_common_args(parser, ["mnist", "fashion"])
+    parser.add_argument(
+        "--configs",
+        default=None,
+        help="JSON file, Python file defining CONFIGS, or inline JSON / Python "
+        "list of dicts (default: the built-in grid)",
+    )
+    parser.add_argument("--names", nargs="*", default=None, help="only these configs")
+    args = parser.parse_args()
+    if args.n_threads:
+        numba.set_num_threads(args.n_threads)
+    params = evoc_defaults()
+
+    configs = load_configs(args.configs)
+    if args.names:
+        configs = [c for c in configs if c["name"] in args.names]
+    configs, skipped = split_configs(configs)
+    print(
+        f"numba threads: {numba.get_num_threads()}, seeds: {args.seeds}, "
+        f"git: {git_revision()}\n"
+        f"running {len(configs)} configs: {', '.join(c['name'] for c in configs)}\n"
+        f"skipping {len(skipped)} (options node_embedding doesn't accept yet)",
+        flush=True,
+    )
+
+    runs, agreement, prep_rows = [], {}, []
+    for spec in args.datasets:
+        r, a, prep_times = bench_dataset(spec, args, params, configs)
+        runs += r
+        agreement.update({(dataset_name(spec), c): s for c, s in a.items()})
+        prep_rows.append(
+            [dataset_name(spec)]
+            + [mean_std(prep_times[s], "{:.2f}") for s in prep_times]
+        )
+
+    quality, other = summary_rows(runs, agreement)
+    table(
+        "Shared stages per seed (s)",
+        ["data", "knn_graph", "neighbor_graph_matrix", "label_propagation_init"],
+        prep_rows,
+    )
+    table(
+        "Agreement with labels: the layer closest to the class count and the best "
+        "layer (highest ARI); 'all' counts noise as a class, 'clust.' uses "
+        "clustered points only",
+        [
+            "data", "config",
+            "closest: clusters", "ARI all", "AMI all", "ARI clust.", "AMI clust.", "coverage",
+            "best: clusters", "ARI all", "AMI all", "ARI clust.", "AMI clust.", "coverage",
+        ],
+        quality,
+    )
+    table(
+        "Structure, stability and cost: ARI between seeds; k-NN graph neighbours "
+        "preserved in the embedding (k=15); silhouette of the closest layer on "
+        "non-noise points (≤10k sample)",
+        [
+            "data", "config", "layers", "clusters per layer (per seed)",
+            "ARI between seeds", "kNN preserved", "silhouette",
+            "layout (s)", "cluster (s)",
+        ],
+        other,
+    )
+    if skipped:
+        table(
+            "Skipped configs (node_embedding doesn't accept these options yet)",
+            ["config", "missing options"],
+            [[name, ", ".join(missing)] for name, missing in skipped],
+        )
+    if args.json:
+        write_json(
+            args.json,
+            dict(
+                meta=run_metadata(args),
+                params=params,
+                configs=configs,
+                skipped=[dict(name=n, missing=m) for n, m in skipped],
+                runs=runs,
+                seed_agreement=[
+                    dict(dataset=d, config=c, ari=s) for (d, c), s in agreement.items()
+                ],
+            ),
+        )
+
+
+if __name__ == "__main__":
+    main()
