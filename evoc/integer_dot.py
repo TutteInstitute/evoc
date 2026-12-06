@@ -5,12 +5,19 @@ helpers of ``pynndescent.utils``).
 
 The SQ8 kernels score a code row against int8 weights as ``sum_j w_j * c_j``,
 with ``c`` the unsigned codes. These intrinsics compute that sum 64 bytes at a
-time: with AVX-512 VNNI as ``vpdpbusd`` (64 u8 x s8 products per instruction);
-elsewhere as portable vector IR (``zext(c) * sext(w)`` reduced with
-``llvm.vector.reduce.add``) that LLVM lowers to the best the target offers. On
-Apple M2 and later (and other AArch64 CPUs with the i8mm extension) LLVM 22
-turns that IR into NEON ``usdot`` instructions, four per 64-byte chunk, with
-the reduction hoisted out of the loop. Code rows and weight rows must be padded
+time, with the best kernel family the target offers (chosen when they compile,
+see ``available_modes``):
+
+* "vnni": AVX-512 VNNI ``vpdpbusd`` (64 u8 x s8 products per instruction);
+* "i8mm": AArch64 I8MM ``usdot`` (16 u8 x s8 products into 4 x i32), four
+  independent accumulators per row (Apple M2 and later);
+* "dotprod": AArch64 DotProd ``sdot`` on the codes shifted by -128, plus
+  ``128 * sum(w)`` (Apple M1);
+* "generic": portable vector IR (``zext(c) * sext(w)`` reduced with
+  ``llvm.vector.reduce.add``) that LLVM lowers as best it can (LLVM 22 emits
+  ``usdot`` for it on I8MM CPUs, widening multiplies elsewhere on AArch64).
+
+Code rows and weight rows must be padded
 (with zeros) to a multiple of ``CODE_ALIGNMENT`` bytes, and be at most
 ``MAX_CODE_BYTES`` wide so the int32 sums cannot overflow.
 
@@ -41,28 +48,130 @@ CACHE_LINE_BYTES = (
 
 _I8 = ir.IntType(8)
 _I32 = ir.IntType(32)
+_V16I8 = ir.VectorType(_I8, 16)
+_V4I32 = ir.VectorType(_I32, 4)
+_V8I16 = ir.VectorType(ir.IntType(16), 8)
 _V64I8 = ir.VectorType(_I8, 64)
 _V32I16 = ir.VectorType(ir.IntType(16), 32)
 _V16I32 = ir.VectorType(_I32, 16)
 _V64I32 = ir.VectorType(_I32, 64)
 
 
-def _target_has_vnni():
-    """Whether numba compiles for a CPU with AVX-512 VNNI (and BW)."""
+def _target_cpu():
+    """(cpu name, feature list) numba compiles for; the list may be empty when
+    LLVM does not report host features (as on macOS), the name never is."""
+    import llvmlite.binding as llvm_binding
+
     cpu_name = config.CPU_NAME
     if cpu_name and cpu_name != "host":
-        features = (config.CPU_FEATURES or "").split(",")
-        return "+avx512vnni" in features and "+avx512bw" in features
+        features = [f for f in (config.CPU_FEATURES or "").split(",") if f]
+        return cpu_name, features, False
     try:
-        import llvmlite.binding as llvm_binding
-
         host = llvm_binding.get_host_cpu_features()
-        return bool(host.get("avx512vnni", False)) and bool(host.get("avx512bw", False))
+        features = ["+" + k for k, v in host.items() if v]
+    except Exception:
+        features = []
+    return llvm_binding.get_host_cpu_name(), features, True
+
+
+def _target_has_vnni():
+    """Whether numba compiles for a CPU with AVX-512 VNNI (and BW)."""
+    try:
+        _, features, _ = _target_cpu()
     except Exception:
         return False
+    return "+avx512vnni" in features and "+avx512bw" in features
+
+
+def _darwin_sysctl_flag(name):
+    import ctypes
+    import ctypes.util
+
+    libc = ctypes.CDLL(ctypes.util.find_library("c"))
+    value = ctypes.c_int(0)
+    size = ctypes.c_size_t(ctypes.sizeof(value))
+    if libc.sysctlbyname(name.encode(), ctypes.byref(value), ctypes.byref(size), None, 0):
+        return False
+    return value.value == 1
+
+
+def _apple_cpu_features(cpu_name):
+    """(dotprod, i8mm) of an LLVM ``apple-*`` CPU name: M1 (and A14) have
+    DotProd only; M2 / A15 and later have both."""
+    name = cpu_name.lower()
+    if name in ("apple-m1", "apple-a14", "apple-a13", "apple-a12"):
+        return name != "apple-a12", False
+    if name.startswith("apple-"):
+        return True, True
+    return False, False
+
+
+def _aarch64_features():
+    """(dotprod, i8mm): whether numba compiles for an AArch64 CPU with the
+    DotProd (sdot / udot) and I8MM (usdot) extensions.
+
+    LLVM reports no host CPU features on macOS, so there the sysctl
+    ``hw.optional.arm.FEAT_*`` flags decide, and failing those the CPU name.
+    """
+    try:
+        cpu_name, features, is_host = _target_cpu()
+    except Exception:
+        return False, False
+    if is_host and platform.machine().lower() not in ("arm64", "aarch64"):
+        return False, False
+    if features:
+        return "+dotprod" in features, "+i8mm" in features
+    if is_host and sys.platform == "darwin":
+        try:
+            return (
+                _darwin_sysctl_flag("hw.optional.arm.FEAT_DotProd"),
+                _darwin_sysctl_flag("hw.optional.arm.FEAT_I8MM"),
+            )
+        except Exception:
+            pass
+    return _apple_cpu_features(cpu_name)
+
+
+def _target_has_dotprod():
+    return _aarch64_features()[0]
+
+
+def _target_has_i8mm():
+    return _aarch64_features()[1]
 
 
 TARGET_HAS_VNNI = _target_has_vnni()
+TARGET_HAS_DOTPROD, TARGET_HAS_I8MM = _aarch64_features()
+
+
+def available_modes():
+    """Integer dot kernel families this target can compile, best first."""
+    modes = []
+    if TARGET_HAS_VNNI:
+        modes.append("vnni")
+    if TARGET_HAS_I8MM:
+        modes.append("i8mm")
+    if TARGET_HAS_DOTPROD:
+        modes.append("dotprod")
+    modes.append("generic")
+    return modes
+
+
+def _default_mode():
+    """The best available family, or ``EVOC_INTEGER_DOT`` if set to an
+    available one (for benchmarking the families against each other). The
+    numba disk cache does not see this choice: use a separate
+    ``NUMBA_CACHE_DIR`` per family."""
+    import os
+
+    requested = os.environ.get("EVOC_INTEGER_DOT", "").strip().lower()
+    if requested in available_modes():
+        return requested
+    return available_modes()[0]
+
+
+# The kernel family the default dot_u8 / dot4_u8 / dot_u4 / dot4_u4 use
+INTEGER_DOT_MODE = _default_mode()
 
 
 def aligned_padded_codes(codes):
@@ -111,17 +220,31 @@ def _row_pointer(context, builder, array_type, array_value, row_value, row_type)
     return builder.bitcast(pointer, _I8.as_pointer())
 
 
-def _load_chunk(builder, base, offset):
-    pointer = builder.bitcast(builder.gep(base, [offset]), _V64I8.as_pointer())
+def _load(builder, base, offset, vector_type):
+    pointer = builder.bitcast(builder.gep(base, [offset]), vector_type.as_pointer())
     return builder.load(pointer, align=1)
 
 
-class _Accumulator:
-    """A running ``sum_j c_j * w_j`` over 64-byte chunks (c unsigned, w signed)."""
+def _nibbles(builder, chunk, vector_type, word_type, n_bytes):
+    """(low, high) nibbles of each byte of ``chunk``."""
+    mask = ir.Constant(vector_type, [15] * n_bytes)
+    shift = ir.Constant(word_type, [4] * (n_bytes // 2))
+    low = builder.and_(chunk, mask)
+    high = builder.and_(
+        builder.bitcast(builder.lshr(builder.bitcast(chunk, word_type), shift), vector_type),
+        mask,
+    )
+    return low, high
 
-    def __init__(self, builder):
+
+class _Accumulator:
+    """A running ``sum_j c_j * w_j`` over 64-byte chunks (c unsigned, w signed),
+    for the "vnni" and "generic" kernel families."""
+
+    def __init__(self, builder, mode):
         self.builder = builder
-        if TARGET_HAS_VNNI:
+        self.vnni = mode == "vnni"
+        if self.vnni:
             fnty = ir.FunctionType(_V16I32, [_V16I32, _V16I32, _V16I32])
             self.dpbusd = cgutils.get_or_insert_function(
                 builder.module, fnty, "llvm.x86.avx512.vpdpbusd.512"
@@ -136,7 +259,7 @@ class _Accumulator:
 
     def add(self, codes, weights):
         builder = self.builder
-        if TARGET_HAS_VNNI:
+        if self.vnni:
             value = builder.call(
                 self.dpbusd,
                 [
@@ -154,7 +277,7 @@ class _Accumulator:
 
     def total(self):
         value = self.builder.load(self.slot)
-        if TARGET_HAS_VNNI:
+        if self.vnni:
             fnty = ir.FunctionType(_I32, [_V16I32])
             reduce = cgutils.get_or_insert_function(
                 self.builder.module, fnty, "llvm.vector.reduce.add.v16i32"
@@ -163,7 +286,7 @@ class _Accumulator:
         return value
 
 
-def _emit_dots(context, builder, sig, args, n_rows, nibbles):
+def _setup(context, builder, sig, args, n_rows, nibbles):
     codes_type, query_type = sig.args[0], sig.args[-1]
     row_pointers = [
         _row_pointer(context, builder, codes_type, args[0], args[1 + r], sig.args[1 + r])
@@ -182,41 +305,115 @@ def _emit_dots(context, builder, sig, args, n_rows, nibbles):
         )
         for h in range(2 if nibbles else 1)
     ]
-    accumulators = [
-        [_Accumulator(builder) for _ in range(2 if nibbles else 1)] for _ in range(n_rows)
-    ]
-    mask = ir.Constant(_V64I8, [15] * 64)
-    shift = ir.Constant(_V32I16, [4] * 32)
+    return row_pointers, query_rows, width
+
+
+def _emit_dots_wide(context, builder, sig, args, n_rows, nibbles, mode):
+    """vnni / generic: 64-byte vectors per step."""
+    row_pointers, query_rows, width = _setup(context, builder, sig, args, n_rows, nibbles)
+    halves = 2 if nibbles else 1
+    accumulators = [[_Accumulator(builder, mode) for _ in range(halves)] for _ in range(n_rows)]
     n_chunks = builder.lshr(width, ir.Constant(width.type, 6))
     with cgutils.for_range(builder, n_chunks) as loop:
         offset = builder.shl(loop.index, ir.Constant(width.type, 6))
-        weights = [_load_chunk(builder, q, offset) for q in query_rows]
+        weights = [_load(builder, q, offset, _V64I8) for q in query_rows]
         for r in range(n_rows):
-            chunk = _load_chunk(builder, row_pointers[r], offset)
-            if nibbles:
-                low = builder.and_(chunk, mask)
-                high = builder.and_(
-                    builder.bitcast(
-                        builder.lshr(builder.bitcast(chunk, _V32I16), shift), _V64I8
-                    ),
-                    mask,
-                )
-                accumulators[r][0].add(low, weights[0])
-                accumulators[r][1].add(high, weights[1])
-            else:
-                accumulators[r][0].add(chunk, weights[0])
+            chunk = _load(builder, row_pointers[r], offset, _V64I8)
+            parts = _nibbles(builder, chunk, _V64I8, _V32I16, 64) if nibbles else (chunk,)
+            for h in range(halves):
+                accumulators[r][h].add(parts[h], weights[h])
     totals = []
     for r in range(n_rows):
         total = accumulators[r][0].total()
         if nibbles:
             total = builder.add(total, accumulators[r][1].total())
         totals.append(total)
-    if n_rows == 1:
-        return totals[0]
-    return context.make_tuple(builder, sig.return_type, totals)
+    return totals
 
 
-def _typer(n_rows, nibbles):
+# Independent NEON accumulators per row: one per 16-byte quarter of a chunk,
+# so consecutive dot instructions do not wait on each other.
+_NEON_LANES = 4
+
+
+def _emit_dots_neon(context, builder, sig, args, n_rows, nibbles, mode):
+    """i8mm: ``usdot`` (u8 x s8 into 4 x i32 per 16 bytes). dotprod: ``sdot``
+    on the codes shifted to signed (c - 128, by flipping the top bit), plus
+    ``128 * sum(w)`` (summed with ``sdot`` against ones, once per weight row
+    and shared by the rows)."""
+    row_pointers, query_rows, width = _setup(context, builder, sig, args, n_rows, nibbles)
+    halves = 2 if nibbles else 1
+    name = "usdot" if mode == "i8mm" else "sdot"
+    dot = cgutils.get_or_insert_function(
+        builder.module,
+        ir.FunctionType(_V4I32, [_V4I32, _V16I8, _V16I8]),
+        f"llvm.aarch64.neon.{name}.v4i32.v16i8",
+    )
+    zero = ir.Constant(_V4I32, None)
+    slots = [
+        [[cgutils.alloca_once_value(builder, zero) for _ in range(_NEON_LANES)]
+         for _ in range(halves)]
+        for _ in range(n_rows)
+    ]
+    signed = mode == "dotprod"
+    if signed:
+        weight_sums = [
+            [cgutils.alloca_once_value(builder, zero) for _ in range(_NEON_LANES)]
+            for _ in range(halves)
+        ]
+        flip = ir.Constant(_V16I8, [-128] * 16)
+        ones = ir.Constant(_V16I8, [1] * 16)
+    n_chunks = builder.lshr(width, ir.Constant(width.type, 6))
+    with cgutils.for_range(builder, n_chunks) as loop:
+        base = builder.shl(loop.index, ir.Constant(width.type, 6))
+        for lane in range(_NEON_LANES):
+            offset = builder.add(base, ir.Constant(width.type, 16 * lane))
+            weights = [_load(builder, q, offset, _V16I8) for q in query_rows]
+            if signed:
+                for h in range(halves):
+                    slot = weight_sums[h][lane]
+                    builder.store(
+                        builder.call(dot, [builder.load(slot), weights[h], ones]), slot
+                    )
+            for r in range(n_rows):
+                chunk = _load(builder, row_pointers[r], offset, _V16I8)
+                parts = _nibbles(builder, chunk, _V16I8, _V8I16, 16) if nibbles else (chunk,)
+                for h in range(halves):
+                    codes = builder.xor(parts[h], flip) if signed else parts[h]
+                    slot = slots[r][h][lane]
+                    builder.store(
+                        builder.call(dot, [builder.load(slot), codes, weights[h]]), slot
+                    )
+    reduce = cgutils.get_or_insert_function(
+        builder.module, ir.FunctionType(_I32, [_V4I32]), "llvm.vector.reduce.add.v4i32"
+    )
+
+    def reduced(lane_slots):
+        value = builder.load(lane_slots[0])
+        for slot in lane_slots[1:]:
+            value = builder.add(value, builder.load(slot))
+        return builder.call(reduce, [value])
+
+    correction = None
+    if signed:
+        correction = ir.Constant(_I32, 0)
+        for h in range(halves):
+            correction = builder.add(correction, reduced(weight_sums[h]))
+        correction = builder.shl(correction, ir.Constant(_I32, 7))
+    totals = []
+    for r in range(n_rows):
+        total = reduced(slots[r][0])
+        if nibbles:
+            total = builder.add(total, reduced(slots[r][1]))
+        if signed:
+            total = builder.add(total, correction)
+        totals.append(total)
+    return totals
+
+
+def _typer(n_rows, nibbles, mode):
+    emit = _emit_dots_neon if mode in ("i8mm", "dotprod") else _emit_dots_wide
+
     def typer(typingctx, codes, *rest):
         rows, query = rest[:-1], rest[-1]
         if len(rows) != n_rows or not _is_codes(codes) or not _is_query(query):
@@ -227,35 +424,48 @@ def _typer(n_rows, nibbles):
         sig = return_type(codes, *rows, query)
 
         def codegen(context, builder, sig, args):
-            return _emit_dots(context, builder, sig, args, n_rows, nibbles)
+            totals = emit(context, builder, sig, args, n_rows, nibbles, mode)
+            if n_rows == 1:
+                return totals[0]
+            return context.make_tuple(builder, sig.return_type, totals)
 
         return sig, codegen
 
     return typer
 
 
-@intrinsic
-def dot_u8(typingctx, codes, row, query):
-    """``sum_j codes[row, j] * query[0, j]`` as int32 (rows padded to 64 bytes)."""
-    return _typer(1, False)(typingctx, codes, row, query)
+def kernels_for(mode):
+    """``(dot_u8, dot4_u8, dot_u4, dot4_u4)`` of one kernel family ("vnni",
+    "i8mm", "dotprod" or "generic"); only families in :func:`available_modes`
+    compile on this target. The module-level kernels are those of
+    ``INTEGER_DOT_MODE``."""
+    if mode not in ("vnni", "i8mm", "dotprod", "generic"):
+        raise ValueError(f"unknown integer dot mode {mode!r}")
+
+    @intrinsic
+    def dot_u8(typingctx, codes, row, query):
+        """``sum_j codes[row, j] * query[0, j]`` as int32 (rows padded to 64 bytes)."""
+        return _typer(1, False, mode)(typingctx, codes, row, query)
+
+    @intrinsic
+    def dot4_u8(typingctx, codes, row0, row1, row2, row3, query):
+        """``dot_u8`` for four rows at once (sharing the query loads)."""
+        return _typer(4, False, mode)(typingctx, codes, row0, row1, row2, row3, query)
+
+    @intrinsic
+    def dot_u4(typingctx, codes, row, query):
+        """``sum_t low(codes[row, t]) * query[0, t] + high(codes[row, t]) * query[1, t]``."""
+        return _typer(1, True, mode)(typingctx, codes, row, query)
+
+    @intrinsic
+    def dot4_u4(typingctx, codes, row0, row1, row2, row3, query):
+        """``dot_u4`` for four rows at once (sharing the query loads)."""
+        return _typer(4, True, mode)(typingctx, codes, row0, row1, row2, row3, query)
+
+    return dot_u8, dot4_u8, dot_u4, dot4_u4
 
 
-@intrinsic
-def dot4_u8(typingctx, codes, row0, row1, row2, row3, query):
-    """``dot_u8`` for four rows at once (sharing the query loads)."""
-    return _typer(4, False)(typingctx, codes, row0, row1, row2, row3, query)
-
-
-@intrinsic
-def dot_u4(typingctx, codes, row, query):
-    """``sum_t low(codes[row, t]) * query[0, t] + high(codes[row, t]) * query[1, t]``."""
-    return _typer(1, True)(typingctx, codes, row, query)
-
-
-@intrinsic
-def dot4_u4(typingctx, codes, row0, row1, row2, row3, query):
-    """``dot_u4`` for four rows at once (sharing the query loads)."""
-    return _typer(4, True)(typingctx, codes, row0, row1, row2, row3, query)
+dot_u8, dot4_u8, dot_u4, dot4_u4 = kernels_for(INTEGER_DOT_MODE)
 
 
 # --------------------------------------------------------------------------
