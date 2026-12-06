@@ -511,7 +511,6 @@ def init_rp_tree_float(data, current_graph, leaf_array, n_threads):
     )
     updates = np.zeros((n_threads, updates_per_thread, 3), dtype=np.float32)
     n_updates_per_thread = np.zeros(n_threads, dtype=np.int32)
-    n_vertices = current_graph[0].shape[0]
 
     for i in range(n_blocks + 1):
         block_start = i * block_size
@@ -535,7 +534,6 @@ def init_rp_tree_float(data, current_graph, leaf_array, n_threads):
                         updates[j, k, 1],
                         np.float32(updates[j, k, 2]),
                         t,
-                        n_vertices,
                         n_threads,
                     )
 
@@ -832,13 +830,14 @@ def generate_sorted_graph_update_array_float(
     data,
     n_threads,
 ):
-    """Generate graph updates pre-sorted by target block.
+    """Generate graph updates pre-sorted by the thread that will apply them.
 
-    Updates are bucketed by their target vertex block so that
-    apply_sorted_graph_updates can process each bucket with perfect data
-    locality. Each update (p, q, d) is placed in both p's bucket and q's bucket
-    (if different). update_array has shape (n_threads, max_updates_per_block, 3);
-    each source thread writes its own segment of every bucket.
+    Updates are bucketed by the thread owning their target vertex (see
+    vertex_owner) so that apply_sorted_graph_updates can process each bucket
+    with perfect data locality. Each update (p, q, d) is placed in the buckets
+    of the endpoints whose heaps can take it (see emit_sorted_update).
+    update_array has shape (n_threads, max_updates_per_block, 3); each source
+    thread writes its own segment of every bucket.
 
     Each new candidate p is compared with the later new candidates and then the
     old candidates, in that order. Distances are computed four at a time,
@@ -849,7 +848,6 @@ def generate_sorted_graph_update_array_float(
     max_new_candidates = new_candidate_block.shape[1]
     max_old_candidates = old_candidate_block.shape[1]
     rows_per_thread = (block_size_candidates // n_threads) + 1
-    n_vertices = data.shape[0]
     max_updates = update_array.shape[1]
     max_updates_per_src_thread = max_updates // n_threads
     dim = data.shape[1]
@@ -929,7 +927,6 @@ def generate_sorted_graph_update_array_float(
                             d,
                             dist_thresh_p,
                             dist_thresholds[q],
-                            n_vertices,
                             n_threads,
                         )
 
@@ -1104,9 +1101,9 @@ def nn_descent_float_sorted(
     """
     Perform approximate nearest neighbor descent algorithm using float data.
 
-    This version uses pre-sorted updates bucketed by target block for potentially
+    This version uses pre-sorted updates bucketed by owning thread for potentially
     better performance when n_threads is large. Each thread only processes updates
-    targeting its own vertex block.
+    targeting the vertices it owns.
 
     Parameters:
     - data: The input data array.

@@ -13,7 +13,7 @@ from evoc.common_nndescent import (
     emit_update,
     int32_bits_as_float32,
     make_heap,
-    update_owner,
+    vertex_owner,
 )
 
 
@@ -50,14 +50,17 @@ def test_emit_update_vertex_zero():
     assert (n, a, b, two_sided) == (1, 5, 0, False)
 
 
-def test_update_owner_in_range():
-    for n_vertices in [1, 7, 63, 64, 1000, 100_003]:
-        for n_threads in [1, 2, 3, 8, 12]:
-            owners = np.array(
-                [update_owner(v, n_vertices, n_threads) for v in range(n_vertices)]
-            )
-            assert owners.min() >= 0
-            assert owners.max() < n_threads
+def test_vertex_owner_in_range_and_striped():
+    for n_threads in [1, 2, 3, 8, 12]:
+        owners = np.array([vertex_owner(v, n_threads) for v in range(100_000)])
+        assert owners.min() >= 0
+        assert owners.max() < n_threads
+        # stripes of 64 consecutive ids share an owner
+        stripes = owners[: 64 * (100_000 // 64)].reshape(-1, 64)
+        assert np.all(stripes == stripes[:, :1])
+        # a contiguous run of ids (class-sorted data) is spread over all threads
+        counts = np.bincount(owners[:20_000], minlength=n_threads)
+        assert counts.max() < 1.5 * counts.mean()
 
 
 def _random_heap(n_vertices, n_neighbors, rng):
@@ -108,7 +111,7 @@ def _one_sided_updates(pairs, dists, thresholds, n_threads):
 
 
 @numba.njit
-def _bucketed_updates(pairs, dists, thresholds, n_vertices, n_threads):
+def _bucketed_updates(pairs, dists, thresholds, n_threads):
     per_src = pairs.shape[0] // n_threads + 1
     updates = np.zeros((n_threads, n_threads * per_src, 3), dtype=np.float32)
     counts = np.zeros((n_threads, n_threads + 1), dtype=np.int32)
@@ -126,7 +129,6 @@ def _bucketed_updates(pairs, dists, thresholds, n_vertices, n_threads):
             dists[k],
             thresholds[p],
             thresholds[q],
-            n_vertices,
             n_threads,
         )
     for t in range(n_threads):
@@ -154,7 +156,7 @@ def test_one_sided_emission_gives_identical_heaps(n_threads):
     n_one = apply_graph_update_array(one_sided, updates, counts, n_threads)
 
     bucketed = tuple(h.copy() for h in heap)
-    updates, counts = _bucketed_updates(pairs, dists, thresholds, n_vertices, n_threads)
+    updates, counts = _bucketed_updates(pairs, dists, thresholds, n_threads)
     n_bucketed = apply_sorted_graph_updates(bucketed, updates, counts, n_threads)
 
     assert n_ref > 0

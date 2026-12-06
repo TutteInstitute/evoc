@@ -401,11 +401,27 @@ def flagged_heap_push(priorities, indices, flags, p, n):
     return 1
 
 
+# Graph updates are applied by the thread that owns the destination vertex.
+# Ownership is dealt out in stripes of 2**OWNER_STRIPE_SHIFT consecutive
+# vertices, hashed to threads, rather than one contiguous block per thread: on
+# data whose order groups similar points (sorted by class, source or time)
+# neighbours have nearby ids, and contiguous blocks would send most of a block
+# of updates to one or two threads. Each vertex's updates are still applied in
+# producer order, so the resulting graph does not depend on the ownership
+# scheme.
+OWNER_STRIPE_SHIFT = 6
+
+
 @numba.njit(inline="always")
-def update_owner(v, n_vertices, n_threads):
-    """The thread that applies graph updates to vertex ``v``: one contiguous
-    block of vertex ids per thread."""
-    return v // (n_vertices // n_threads + 1)
+def vertex_owner(v, n_threads):
+    """The thread that applies graph updates to vertex ``v``.
+
+    Stripes are mapped to threads by a multiplicative hash and a
+    multiply-shift range reduction, avoiding an integer division per update.
+    """
+    stripe = np.uint64(v) >> np.uint64(OWNER_STRIPE_SHIFT)
+    h = (stripe * np.uint64(2654435761)) & np.uint64(0xFFFFFFFF)
+    return np.intp((h * np.uint64(n_threads)) >> np.uint64(32))
 
 
 # ---------------------------------------------------------------------------
@@ -474,11 +490,10 @@ def emit_sorted_update(
     d,
     dist_thresh_p,
     dist_thresh_q,
-    n_vertices,
     n_threads,
 ):
     """Bucket the update (p, q, d) by the thread owning each endpoint whose
-    heap it can enter (see :func:`update_owner`).
+    heap it can enter (see :func:`vertex_owner`).
 
     ``update_array`` has shape (n_threads, n_threads * max_per_src, 3): bucket
     ``b`` holds the updates for vertices owned by thread ``b``, and producer
@@ -490,30 +505,30 @@ def emit_sorted_update(
     to_p = d < dist_thresh_p
     to_q = d < dist_thresh_q
     if to_p:
-        bp = update_owner(p, n_vertices, n_threads)
+        bp = vertex_owner(p, n_threads)
         if to_q:
             _write_bucket(update_array, local_counts, t, max_per_src, bp, p, q, d)
-            bq = update_owner(q, n_vertices, n_threads)
+            bq = vertex_owner(q, n_threads)
             if bq != bp:
                 _write_bucket(update_array, local_counts, t, max_per_src, bq, p, q, d)
         else:
             _write_bucket(update_array, local_counts, t, max_per_src, bp, p, ~q, d)
     elif to_q:
-        bq = update_owner(q, n_vertices, n_threads)
+        bq = vertex_owner(q, n_threads)
         _write_bucket(update_array, local_counts, t, max_per_src, bq, q, ~p, d)
 
 
 @numba.njit(inline="always")
 def apply_update_for_owner(
-    priorities, indices, flags, p_bits, q_bits, d, owner, n_vertices, n_threads
+    priorities, indices, flags, p_bits, q_bits, d, owner, n_threads
 ):
     """Push an update row into the heaps of its endpoints owned by ``owner``;
     returns the number of heaps changed. Pushes go p first, then q."""
     p, q, two_sided = decode_update(p_bits, q_bits)
     added = 0
-    if update_owner(p, n_vertices, n_threads) == owner:
+    if vertex_owner(p, n_threads) == owner:
         added += flagged_heap_push(priorities[p], indices[p], flags[p], d, q)
-    if two_sided and update_owner(q, n_vertices, n_threads) == owner:
+    if two_sided and vertex_owner(q, n_threads) == owner:
         added += flagged_heap_push(priorities[q], indices[q], flags[q], d, p)
     return added
 
@@ -544,14 +559,13 @@ def apply_graph_update_array(
     """Apply the updates every producer thread wrote to ``update_array``.
 
     Each thread scans all updates but only pushes into the heaps of vertices
-    it owns (see :func:`update_owner`), so no locking is needed.
+    it owns (see :func:`vertex_owner`), so no locking is needed.
     """
     n_changes = 0
     priorities = current_graph[1]
     indices = current_graph[0]
     flags = current_graph[2]
 
-    n_vertices = priorities.shape[0]
 
     for n in numba.prange(n_threads):
         for i in range(update_array.shape[0]):
@@ -564,7 +578,6 @@ def apply_graph_update_array(
                     update_array[i, j, 1],
                     np.float32(update_array[i, j, 2]),
                     n,
-                    n_vertices,
                     n_threads,
                 )
 
@@ -607,7 +620,6 @@ def apply_sorted_graph_updates(
     indices = current_graph[0]
     flags = current_graph[2]
 
-    n_vertices = priorities.shape[0]
     max_updates_per_thread = update_array.shape[1] // n_threads
 
     for n in numba.prange(n_threads):
@@ -627,7 +639,6 @@ def apply_sorted_graph_updates(
                     update_array[n, idx, 1],
                     np.float32(update_array[n, idx, 2]),
                     n,
-                    n_vertices,
                     n_threads,
                 )
 
