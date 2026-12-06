@@ -32,7 +32,9 @@ def _recall(ind, true_ind, k):
     return np.mean([np.intersect1d(a, b).shape[0] / k for a, b in zip(ind, true_ind)])
 
 
-def test_progressive_build_matches_exact_build():
+@pytest.mark.parametrize("switch_on_improvement", [True, False])
+def test_progressive_build_matches_exact_build(monkeypatch, switch_on_improvement):
+    monkeypatch.setattr(pb, "SWITCH_ON_IMPROVEMENT", switch_on_improvement)
     data = _clustered(3000, 320)
     unit = _unit(data)
     k = 15

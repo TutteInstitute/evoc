@@ -8,12 +8,15 @@ the right neighbours, so they run on 8-bit scalar-quantized codes
 ``evoc.integer_dot``. The approximate phase keeps a wider heap
 (``APPROX_WIDTH * n_neighbors``): pairs compared under the codes are not
 compared again, so the true neighbours have to survive the approximate phase
-somewhere in the heap. When the update count first meets ``delta`` (or the
-iteration budget runs out) every heap entry is re-scored exactly with
+somewhere in the heap. When the code phase meets EVoC's stopping rule (the
+update count meets ``delta`` or, see ``SWITCH_ON_IMPROVEMENT``, the relative
+improvement of the heaps' code distances drops below ``delta_improv``), or
+the iteration budget runs out, every heap entry is re-scored exactly with
 ``fast_cosine``, the heaps are cut to the best ``n_neighbors`` (keeping their
 new/old flags), the codes are freed, and float NN-descent runs to convergence
-from there, sharing the ``n_iters`` budget. ``delta_improv`` only applies in
-the exact phase.
+from there, sharing the ``n_iters`` budget. Meeting the rule on the codes
+only switches to exact distances; the build itself only stops on exact
+distances.
 
 Each point ``p`` acts as a query with its own int8 weights, so its code
 distance to ``q`` is ``meta[p, 1] + meta[p, 2] * dot_u8(codes, q,
@@ -68,7 +71,13 @@ TREE_MULTIPLIER = 1.5
 
 # Leaves joined per thread per leaf-join pass.
 LEAVES_PER_THREAD = 64
-SWITCH_ON_IMPROVEMENT = False
+
+# Also switch to exact distances once the code phase's relative distance
+# improvement drops below delta_improv. Upstream (which has no delta_improv)
+# switches on the update count alone; in EVoC, whose plain build stops on
+# delta_improv after ~3 iterations, the count alone kept MNIST and Fashion on
+# the codes for 5 iterations, making Fashion's build 46% slower than plain.
+SWITCH_ON_IMPROVEMENT = True
 
 
 def progressive_build_applies(data):
@@ -427,8 +436,7 @@ def nn_descent_float_progressive(
             approximate = False
             switch = False
             del codes, weights, meta
-            if delta_improv is not None:
-                prev_sum_dist = _finite_sum(heap[1])
+            prev_sum_dist = _finite_sum(heap[1]) if delta_improv is not None else None
         if verbose:
             print("\t", it + 1, " / ", n_iters, "(sq8)" if approximate else "")
 
@@ -483,26 +491,27 @@ def nn_descent_float_progressive(
             if verbose:
                 print("\tStopping threshold met -- exiting after", it + 1, "iterations")
             break
-        if approximate and SWITCH_ON_IMPROVEMENT and delta_improv is not None:
-            sum_dist = _finite_sum(heap[1])
-            if prev_sum_dist is not None:
-                rel_improv = abs(sum_dist - prev_sum_dist) / abs(prev_sum_dist)
-                if rel_improv < delta_improv:
-                    switch = True
+        if delta_improv is None or (approximate and not SWITCH_ON_IMPROVEMENT):
+            continue
+        # Relative improvement of the total distance: of the (wider) code
+        # heaps in the code phase, of the exact heaps (starting from the
+        # re-scored graph) in the exact phase.
+        sum_dist = _finite_sum(heap[1])
+        if prev_sum_dist is None:
             prev_sum_dist = sum_dist
             continue
-
-        if not approximate and delta_improv is not None:
-            sum_dist = _finite_sum(heap[1])
-            rel_improv = abs(sum_dist - prev_sum_dist) / abs(prev_sum_dist)
-            if rel_improv < delta_improv:
-                if verbose:
-                    print(
-                        f"\tDistance improvement threshold met ({rel_improv:.4%} < "
-                        f"{delta_improv:.4%}) -- exiting after {it + 1} iterations"
-                    )
-                break
-            prev_sum_dist = sum_dist
+        rel_improv = abs(sum_dist - prev_sum_dist) / abs(prev_sum_dist)
+        prev_sum_dist = sum_dist
+        if rel_improv < delta_improv:
+            if approximate:
+                switch = True
+                continue
+            if verbose:
+                print(
+                    f"\tDistance improvement threshold met ({rel_improv:.4%} < "
+                    f"{delta_improv:.4%}) -- exiting after {it + 1} iterations"
+                )
+            break
 
     if approximate:
         heap = _rescore(heap, data, k, leaf_order(leaf_array, n), n_threads)
