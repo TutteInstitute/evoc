@@ -39,24 +39,19 @@ def finite_mean_distance(distances):
     fastmath=FASTMATH_FLAGS,
     inline="always",
 )
-def _smooth_knn_dist_row(distances, i, target, n_iter, mean_distances, rho, sigma):
+def _bisection_sigma(distances, i, rho, target, n_iter):
+    """Bandwidth by bisection on sigma. Only used for rows that have no
+    bandwidth hitting ``target`` (see :func:`_smooth_knn_dist_row`), where it
+    gives the limiting value the search runs to."""
     lo = 0.0
     hi = FLOAT32_MAX
     mid = 1.0
-
-    # Infinite distances (missing neighbours) are excluded from rho and from
-    # the mean used as a floor for sigma; in the search they contribute 0.
-    ith_distances = distances[i]
-    finite_ith_distances = ith_distances[np.isfinite(ith_distances)]
-    non_zero_dists = finite_ith_distances[finite_ith_distances > 0.0]
-    if non_zero_dists.shape[0] >= 1:
-        rho[i] = non_zero_dists[0]
 
     for n in range(n_iter):
 
         psum = 0.0
         for j in range(1, distances.shape[1]):
-            d = distances[i, j] - rho[i]
+            d = distances[i, j] - rho
             if d > 0:
                 psum += np.exp(-(d / mid))
             else:
@@ -75,10 +70,99 @@ def _smooth_knn_dist_row(distances, i, target, n_iter, mean_distances, rho, sigm
             else:
                 mid = (lo + hi) / 2.0
 
-    sigma[i] = mid
+    return mid
 
-    if rho[i] > 0.0:
-        mean_ith_distances = np.mean(finite_ith_distances)
+
+@numba.njit(fastmath=FASTMATH_FLAGS, inline="always")
+def _smooth_knn_dist_row(distances, i, target, n_iter, mean_distances, rho, sigma):
+    """Bandwidth sigma and offset rho of row ``i``.
+
+    sigma solves sum_j exp(-max(d_j - rho, 0) / sigma) = target over the
+    finite d_j, j >= 1. With beta = 1 / sigma and x_j = max(d_j - rho, 0),
+    g(beta) = sum_j exp(-beta * x_j) is decreasing and convex, so Newton's
+    method on g(beta) = target started left of the root climbs to it
+    monotonically (Newton in sigma would not: its curvature changes sign).
+    The start and the bracket come from Jensen's inequality and the smallest
+    x_j; steps leaving the bracket fall back to bisection.
+    """
+    n_cols = distances.shape[1]
+
+    # rho is the first finite non-zero distance; infinite distances (missing
+    # neighbours) are excluded from rho, the mean and the membership sum.
+    rho_i = np.float32(0.0)
+    found = False
+    row_total = 0.0
+    row_count = 0
+    for j in range(n_cols):
+        d = distances[i, j]
+        if np.isfinite(d):
+            row_total += d
+            row_count += 1
+            if not found and d > 0.0:
+                rho_i = d
+                found = True
+    rho[i] = rho_i
+
+    # x_j > 0 terms, and the count of x_j == 0 terms (which contribute 1)
+    n_zero = 0
+    n_pos = 0
+    sum_x = 0.0
+    min_x = np.inf
+    for j in range(1, n_cols):
+        d = distances[i, j]
+        if np.isfinite(d):
+            x = np.float64(d - rho_i)
+            if x > 0.0:
+                n_pos += 1
+                sum_x += x
+                if x < min_x:
+                    min_x = x
+            else:
+                n_zero += 1
+
+    # g runs from n_zero + n_pos (beta = 0) down to n_zero (beta -> inf). A
+    # root exists only strictly between; other rows keep the bisection's
+    # limiting bandwidth.
+    if n_zero < target and target < n_zero + n_pos:
+        log_ratio = np.log(n_pos / (target - n_zero))
+        # Jensen: g(beta) >= n_zero + n_pos * exp(-beta * mean_x), so g >= target
+        # at beta_lo; and g(beta) <= n_zero + n_pos * exp(-beta * min_x).
+        beta_lo = log_ratio * n_pos / sum_x
+        beta_hi = log_ratio / min_x
+        beta = beta_lo
+        for n in range(n_iter):
+            g = np.float64(n_zero)
+            dg = 0.0
+            for j in range(1, n_cols):
+                d = distances[i, j]
+                if np.isfinite(d):
+                    x = np.float64(d - rho_i)
+                    if x > 0.0:
+                        e = np.exp(-beta * x)
+                        g += e
+                        dg -= x * e
+            f = g - target
+            if np.fabs(f) < SMOOTH_K_TOLERANCE:
+                break
+            if f > 0.0:
+                beta_lo = beta
+            else:
+                beta_hi = beta
+            if dg < 0.0:
+                step = beta - f / dg
+            else:
+                step = beta_lo
+            if not (step > beta_lo and step < beta_hi):
+                step = 0.5 * (beta_lo + beta_hi)
+            beta = step
+        sigma_i = np.float32(1.0 / beta)
+    else:
+        sigma_i = _bisection_sigma(distances, i, rho_i, target, n_iter)
+
+    sigma[i] = sigma_i
+
+    if rho_i > 0.0:
+        mean_ith_distances = row_total / row_count
         if sigma[i] < MIN_K_DIST_SCALE * mean_ith_distances:
             sigma[i] = MIN_K_DIST_SCALE * mean_ith_distances
     else:
