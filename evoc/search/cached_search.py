@@ -80,6 +80,7 @@ _SEARCH_STRUCT_FIELDS = [
     "q_scales",
     "code_means",
     "code_prefetch_lines",
+    "rotation_signs",
 ]
 structref.define_proxy(SearchStruct, SearchStructType, _SEARCH_STRUCT_FIELDS)
 
@@ -454,7 +455,7 @@ def _new_search_struct(
     data, inv_norms, adjacency, tree_hyperplanes, tree_offsets,
     tree_children, tree_indices, n_neighbors, min_distance, prefetch_lines,
     adjacency_lines, vertex_order, codes, q_offsets, q_scales, code_means,
-    code_prefetch_lines,
+    code_prefetch_lines, rotation_signs,
 ):
     # Constructing the structref in a cached function avoids compiling its
     # constructor in every process.
@@ -462,7 +463,7 @@ def _new_search_struct(
         data, inv_norms, adjacency, tree_hyperplanes, tree_offsets,
         tree_children, tree_indices, n_neighbors, min_distance, prefetch_lines,
         adjacency_lines, vertex_order, codes, q_offsets, q_scales, code_means,
-        code_prefetch_lines,
+        code_prefetch_lines, rotation_signs,
     )
 
 
@@ -556,12 +557,14 @@ def make_search_struct(
         q_scales = np.zeros(0, dtype=np.float32)
         code_means = np.zeros((1, 64), dtype=np.float32)
         code_prefetch_lines = 0
+        rotation_signs = np.zeros(0, dtype=np.float32)
     else:
         code_array = codes.codes
         q_offsets = codes.offsets
         q_scales = codes.scales
         code_means = codes.means
         code_prefetch_lines = default_prefetch_lines(code_array)
+        rotation_signs = codes.signs
     return _new_search_struct(
         _readonly(data, data.dtype),
         _readonly(inv_norms, np.float32),
@@ -580,6 +583,7 @@ def make_search_struct(
         _readonly(q_scales, np.float32),
         _readonly(code_means, np.float32),
         np.int64(code_prefetch_lines),
+        _readonly(rotation_signs, np.float32),
     )
 
 

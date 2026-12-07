@@ -15,11 +15,14 @@ from .hub_tree import make_hub_search_tree
 from .kernels import FLOAT32_EPS, prepare_data
 from .quantized_search import (
     QUANTIZATION_BITS,
+    NO_ROTATION,
     QUANTIZATION_MODES,
+    ROTATED_MODES,
     choose_quantization,
     encode_search_codes,
     fit_search_quantizer,
     make_quantized_search_function,
+    rotation_signs,
 )
 from .search_graph import build_search_graph, permute_graph, permute_rows
 
@@ -82,7 +85,20 @@ class SearchIndex:
         least ``PARALLEL_MIN_QUERIES`` queries in parallel (when numba has more
         than one thread) and smaller batches serially.
 
-    quantization : {"auto", None, "sq8", "sq4"}, default="auto"
+    quantization : {"auto", None, "sq8", "sq4", "rsq8", "rsq4"}, default="auto"
+        Search over per-feature scalar-quantized codes of the (normalised)
+        data, 8 or 4 bits per feature, scored with integer dot products, and
+        rerank the best candidates with the exact distance (see
+        :mod:`evoc.search.quantized_search`). Returned distances are exact
+        either way. "rsq8" / "rsq4" code the rows after a randomized Hadamard
+        rotation (zero-padded to a power of two), which spreads the variance
+        of dominant features (PCA output, for instance) over all coordinates
+        at the cost of rotating each query. Float data supports every mode,
+        int8 data the 4-bit ones (8-bit codes would be no smaller than the
+        data); bit-packed data is always searched exactly. The codes take
+        ``n_features`` (8-bit) or ``n_features / 2`` (4-bit) bytes per sample
+        (padded to a power of two when rotated), rounded up to 64.
+
         "auto" searches codes of float data with at least
         ``AUTO_QUANTIZATION_MIN_FEATURES`` (128) features, and searches other
         data exactly (None): there quantized search at the default
@@ -91,14 +107,7 @@ class SearchIndex:
         SQ4 codes when their distances to each sampled point's k-NN graph
         neighbours are accurate enough (see
         :func:`~evoc.search.quantized_search.choose_quantization`; the error is
-        kept as ``sq4_relative_error``), and SQ8 codes otherwise. Search over per-feature scalar-quantized codes of the (normalised)
-        data, 8 or 4 bits per feature, scored with integer dot products, and
-        rerank the best candidates with the exact distance (see
-        :mod:`evoc.search.quantized_search`). Returned distances are exact
-        either way. Float data supports "sq8" and "sq4", int8 data "sq4" (8-bit
-        codes would be no smaller than the data); bit-packed data is always
-        searched exactly. The codes take ``n_features`` (sq8) or
-        ``n_features / 2`` (sq4) bytes per sample, rounded up to 64.
+        kept as ``sq4_relative_error``), and SQ8 codes otherwise.
 
     Attributes
     ----------
@@ -170,8 +179,14 @@ class SearchIndex:
                 choose_quantization(data, inv_norms, rows, quantizer_seed)
             )
         elif self.quantization is not None:
+            signs = (
+                rotation_signs(self.n_features, quantizer_seed)
+                if self.quantization in ROTATED_MODES
+                else NO_ROTATION
+            )
             self._quantizer = fit_search_quantizer(
-                data, inv_norms, QUANTIZATION_BITS[self.quantization], quantizer_seed
+                data, inv_norms, QUANTIZATION_BITS[self.quantization],
+                quantizer_seed, signs,
             )
 
         # Search tree (built from the undiversified graph, as pynndescent does)
@@ -232,10 +247,9 @@ class SearchIndex:
         quantization = getattr(self, "quantization", None)
         self._codes = None
         if quantization is not None:
-            offsets, scales = self._quantizer
             self._codes = encode_search_codes(
                 self._data, self._inv_norms, QUANTIZATION_BITS[quantization],
-                offsets, scales,
+                self._quantizer,
             )
         # Prefetch settings: None picks the defaults (attributes so that
         # benchmarks can override them; older pickles do not have them)
@@ -434,7 +448,7 @@ def search_options(prediction_data, data_dtype=None):
 
     ``prediction_data`` is the model's ``prediction_data`` parameter: a bool
     (default options) or a dict with any of ``SEARCH_OPTIONS``:
-    ``search_quantization`` ("auto", None, "sq8" or "sq4"; see
+    ``search_quantization`` ("auto", None, "sq8", "sq4", "rsq8" or "rsq4"; see
     :class:`SearchIndex`)
     and ``candidate_width`` (None or a positive int; see
     :meth:`SearchIndex.query`). With ``data_dtype`` the quantization is also
@@ -453,7 +467,7 @@ def search_options(prediction_data, data_dtype=None):
     )
     if quantization is not None and quantization not in QUANTIZATION_MODES + ("auto",):
         raise ValueError(
-            "search_quantization should be None, 'auto', 'sq8' or 'sq4', not "
+            "search_quantization should be None, 'auto', 'sq8', 'sq4', 'rsq8' or 'rsq4', not "
             f"{quantization!r}"
         )
     candidate_width = prediction_data.get("candidate_width", None)
@@ -492,17 +506,17 @@ def _check_quantization(quantization, input_dtype, n_features):
         return None
     if quantization not in QUANTIZATION_MODES:
         raise ValueError(
-            "quantization should be None, 'auto', 'sq8' or 'sq4', not "
+            "quantization should be None, 'auto', 'sq8', 'sq4', 'rsq8' or 'rsq4', not "
             f"{quantization!r}"
         )
     if input_dtype == np.uint8:
         raise ValueError(
             "Bit-packed uint8 data has no quantized search; use quantization=None"
         )
-    if input_dtype == np.int8 and quantization == "sq8":
+    if input_dtype == np.int8 and QUANTIZATION_BITS[quantization] == 8:
         raise ValueError(
-            "sq8 codes of int8 data would be no smaller than the data; use "
-            "quantization='sq4' or None"
+            "8-bit codes of int8 data would be no smaller than the data; use "
+            "quantization='sq4', 'rsq4' or None"
         )
     return quantization
 

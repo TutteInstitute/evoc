@@ -324,7 +324,9 @@ def test_aligned_adjacency_survives_pickling(fitted):
 
 
 # ------------------------------------------------------------ quantized search
-QUANTIZED_CASES = [("float", "sq8"), ("float", "sq4"), ("int8", "sq4")]
+QUANTIZED_CASES = [
+    ("float", "sq8"), ("float", "sq4"), ("int8", "sq4"), ("float", "rsq4"), ("int8", "rsq4"),
+]
 
 
 @pytest.fixture(scope="module", params=QUANTIZED_CASES, ids=lambda c: "-".join(c))
@@ -433,7 +435,10 @@ def test_quantized_zero_queries():
 
 def test_quantization_validation():
     X = _blobs()[:N_TRAIN]
-    for dtype, mode in [("uint8", "sq4"), ("uint8", "sq8"), ("int8", "sq8"), ("float", "pq")]:
+    for dtype, mode in [
+        ("uint8", "sq4"), ("uint8", "sq8"), ("uint8", "rsq4"), ("int8", "sq8"),
+        ("int8", "rsq8"), ("float", "pq"),
+    ]:
         data = _as_dtype(X, dtype)
         nn_inds, nn_dists = knn_graph(data[:500], n_neighbors=K, random_state=0)
         with pytest.raises(ValueError):
@@ -487,3 +492,40 @@ def test_auto_quantization_chooses_codes_by_sq4_error(wide_blobs, monkeypatch):
     assert index.quantization == "sq4"
     inds, dists = index.query(X[:50], 10)
     assert np.all(inds[:, 0] == np.arange(50))
+
+
+def test_rotation_keeps_dot_products():
+    from evoc.search.quantized_search import _rotate_rows, rotation_signs
+
+    rng = np.random.default_rng(0)
+    for dim in (5, 64, 100):
+        rows = rng.normal(size=(30, dim)).astype(np.float32)
+        signs = rotation_signs(dim, 3)
+        assert signs.shape[0] == 1 << int(np.ceil(np.log2(dim)))
+        assert set(np.unique(signs)) <= {-1.0, 1.0}
+        rotated = _rotate_rows(rows, signs)
+        np.testing.assert_allclose(rotated @ rotated.T, rows @ rows.T, rtol=1e-4, atol=1e-4)
+        np.testing.assert_array_equal(signs, rotation_signs(dim, 3))
+
+
+def test_rotation_lowers_sq4_error_on_skewed_features(wide_blobs):
+    import evoc.search.quantized_search as qs
+    from evoc.search.kernels import prepare_data
+
+    X, _, _ = wide_blobs
+    # A few features with most of the variance: rotation lowers the SQ4 error
+    skewed = X * (0.9 ** np.arange(X.shape[1]))[None, :].astype(np.float32)
+    nn_inds, nn_dists = knn_graph(skewed, n_neighbors=K, random_state=0)
+    data, inv = prepare_data(skewed)
+    rows = np.ascontiguousarray(nn_inds[:, 1:])
+    plain = qs.code_relative_error(data, inv, rows, 4, qs.fit_search_quantizer(data, inv, 4, 0))
+    signs = qs.rotation_signs(data.shape[1], 0)
+    rotated = qs.code_relative_error(
+        data, inv, rows, 4, qs.fit_search_quantizer(data, inv, 4, 0, signs)
+    )
+    assert rotated < 0.75 * plain
+    index = SearchIndex(skewed, nn_inds, nn_dists, random_state=0, quantization="rsq4")
+    assert index._codes.signs.shape[0] == 256
+    assert index._codes.codes.shape[1] == 128
+    inds, _ = index.query(skewed[:50], 10)
+    assert np.mean(inds[:, 0] == np.arange(50)) > 0.95

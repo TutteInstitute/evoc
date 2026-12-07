@@ -15,6 +15,9 @@ units), and the best ``k`` are sorted and mapped to the original training
 order, all in one compiled call, compiled once and cached on disk like the
 exact search in :mod:`evoc.search.cached_search`.
 
+"rsq8" / "rsq4" code the rows after a randomized Hadamard rotation (see
+``rotation_signs``), for data whose variance sits in a few features.
+
 Float data is coded directly. For int8 data the codes are of its normalised
 float rows (``x * inv_norm``) and the query side uses the normalised float
 query (the array that descends the search tree); reranking uses the exact int8
@@ -45,6 +48,8 @@ from ..integer_dot import (
 )
 from ..quantization import (
     _code_statistics,
+    _column_ranges,
+    _safe_scales,
     _encode_sq4,
     _encode_sq8,
     code_layout_scales,
@@ -65,15 +70,21 @@ from .cached_search import (
 )
 from .kernels import distance_to, four_distances_to
 
-QUANTIZATION_MODES = ("sq8", "sq4")
-QUANTIZATION_BITS = {"sq8": 8, "sq4": 4}
+# "rsq8" / "rsq4" code the rows after a randomized Hadamard rotation (see
+# rotation_signs)
+QUANTIZATION_MODES = ("sq8", "sq4", "rsq8", "rsq4")
+QUANTIZATION_BITS = {"sq8": 8, "sq4": 4, "rsq8": 8, "rsq4": 4}
+ROTATED_MODES = ("rsq8", "rsq4")
 
 # Each feature's code range runs between these quantiles of the data (None: its
 # full range), by code bits, as in PyNNDescent 0.8: sixteen 4-bit levels are
 # too few to spend on rare outliers.
 CLIP_QUANTILES = {8: None, 4: 0.003}
 
-SearchCodes = namedtuple("SearchCodes", ["bits", "codes", "offsets", "scales", "means"])
+SearchCodes = namedtuple(
+    "SearchCodes", ["bits", "codes", "offsets", "scales", "means", "signs"]
+)
+NO_ROTATION = np.zeros(0, dtype=np.float32)
 
 _ENCODE_BLOCK = 65536
 
@@ -81,10 +92,78 @@ _ENCODE_BLOCK = 65536
 QUANTIZER_SAMPLE = 100_000
 
 
-def fit_search_quantizer(data, inv_norms, bits, seed=0):
-    """Per-feature ``(offsets, scales)`` for ``bits``-bit codes of the
-    normalised rows of ``data`` (normalised float32, or int8 with inverse norms
-    ``inv_norms``).
+# --------------------------------------------------------------------------
+# Randomized Hadamard rotation
+# --------------------------------------------------------------------------
+#
+# Per-feature codes spend the same number of levels on every feature. When a
+# few features carry most of the variance (PCA output, for instance) their
+# coarse steps dominate the code distance error. Rotating the rows first,
+# ``y = H D x / sqrt(m)`` (x zero-padded to m, a power of two; D random signs;
+# H the Walsh-Hadamard matrix), spreads every feature's variance over all m
+# coordinates while keeping dot products, so the code distance still
+# approximates 1 - cos. Queries are rotated once, in O(m log m).
+
+
+def rotation_signs(n_features, seed):
+    """Random +-1 signs of the rotation, padded length a power of two."""
+    m = 1
+    while m < n_features:
+        m *= 2
+    rng = np.random.default_rng(seed)
+    return np.where(rng.random(m) < 0.5, -1.0, 1.0).astype(np.float32)
+
+
+@numba.njit(inline="always", fastmath=FASTMATH_FLAGS)
+def _fwht(x):
+    """In-place unnormalised Walsh-Hadamard transform (length a power of two)."""
+    n = x.shape[0]
+    h = 1
+    while h < n:
+        for i in range(0, n, 2 * h):
+            for j in range(i, i + h):
+                a = x[j]
+                b = x[j + h]
+                x[j] = a + b
+                x[j + h] = a - b
+        h *= 2
+
+
+@numba.njit(inline="always", fastmath=FASTMATH_FLAGS)
+def rotate_row(row, signs, out):
+    """``out = H D pad(row) / sqrt(m)`` with ``m = signs.shape[0]``."""
+    n = row.shape[0]
+    m = signs.shape[0]
+    for t in range(n):
+        out[t] = row[t] * signs[t]
+    for t in range(n, m):
+        out[t] = np.float32(0.0)
+    _fwht(out)
+    scale = np.float32(1.0) / np.sqrt(np.float32(m))
+    for t in range(m):
+        out[t] *= scale
+
+
+@numba.njit(parallel=True, fastmath=FASTMATH_FLAGS, cache=True)
+def _rotate_rows(rows, signs):
+    out = np.empty((rows.shape[0], signs.shape[0]), dtype=np.float32)
+    for i in numba.prange(rows.shape[0]):
+        rotate_row(rows[i], signs, out[i])
+    return out
+
+
+def _coded_rows(rows, signs):
+    """The float rows the codes are of: ``rows`` (normalised float32), rotated
+    when ``signs`` is not empty."""
+    if signs.shape[0] == 0:
+        return rows
+    return _rotate_rows(np.ascontiguousarray(rows, dtype=np.float32), signs)
+
+
+def fit_search_quantizer(data, inv_norms, bits, seed=0, signs=NO_ROTATION):
+    """``(offsets, scales, signs)`` for ``bits``-bit codes of the normalised
+    (and, with ``signs``, rotated) rows of ``data`` (normalised float32, or
+    int8 with inverse norms ``inv_norms``).
 
     Without clipping (8 bits) the ranges are the full ranges of the rows; with
     clipping they are quantiles of a sample of ``QUANTIZER_SAMPLE`` rows
@@ -94,19 +173,28 @@ def fit_search_quantizer(data, inv_norms, bits, seed=0):
     clip = CLIP_QUANTILES[bits]
     n = data.shape[0]
     if clip is None:
-        if inv_norms.shape[0] > 0:
-            raise ValueError("full-range codes are only fitted to float data")
-        return fit_scalar_quantizer(data, bits)
+        if inv_norms.shape[0] == 0 and signs.shape[0] == 0:
+            offsets, scales = fit_scalar_quantizer(data, bits)
+            return offsets, scales, signs
+        lo = hi = None
+        for start in range(0, n, _ENCODE_BLOCK):
+            block = _coded_rows(
+                _normalised_block(data, inv_norms, start, min(n, start + _ENCODE_BLOCK)),
+                signs,
+            )
+            block_lo, block_hi = _column_ranges(block)
+            lo = block_lo if lo is None else np.minimum(lo, block_lo)
+            hi = block_hi if hi is None else np.maximum(hi, block_hi)
+        return lo.astype(np.float32), _safe_scales(lo, hi, (1 << bits) - 1), signs
     if n > QUANTIZER_SAMPLE:
         rows = np.sort(
             np.random.default_rng(seed).choice(n, QUANTIZER_SAMPLE, replace=False)
         )
     else:
         rows = np.arange(n)
-    sample = np.ascontiguousarray(data[rows], dtype=np.float32)
-    if inv_norms.shape[0] > 0:
-        sample *= inv_norms[rows, None]
-    return fit_scalar_quantizer(sample, bits, clip_quantile=clip)
+    sample = _coded_rows(_normalised_rows(data, inv_norms, rows), signs)
+    offsets, scales = fit_scalar_quantizer(sample, bits, clip_quantile=clip)
+    return offsets, scales, signs
 
 
 def _normalised_block(data, inv_norms, start, end):
@@ -118,15 +206,25 @@ def _normalised_block(data, inv_norms, start, end):
     return block
 
 
-def encode_search_codes(data, inv_norms, bits, offsets, scales):
-    """:class:`SearchCodes` of the (normalised) rows of ``data``.
+def _normalised_rows(data, inv_norms, rows):
+    out = np.ascontiguousarray(data[rows], dtype=np.float32)
+    if inv_norms.shape[0] > 0:
+        out *= inv_norms[rows, None]
+    return out
+
+
+def encode_search_codes(data, inv_norms, bits, quantizer):
+    """:class:`SearchCodes` of the (normalised, maybe rotated) rows of ``data``.
 
     ``data`` is the index's stored data (normalised float32, or int8 with its
-    inverse norms ``inv_norms``). Rows are zero-padded to whole
+    inverse norms ``inv_norms``); ``quantizer`` is ``(offsets, scales,
+    signs)`` from :func:`fit_search_quantizer`. Rows are zero-padded to whole
     ``CODE_ALIGNMENT``-byte chunks and start on an aligned boundary, as the
-    integer dot kernels need; int8 rows are converted a block at a time.
+    integer dot kernels need; rows are converted a block at a time.
     """
-    n, dim = data.shape
+    offsets, scales, signs = quantizer
+    n = data.shape[0]
+    dim = offsets.shape[0]
     n_bytes = dim if bits == 8 else (dim + 1) // 2
     if n_bytes > MAX_CODE_BYTES:
         raise ValueError(
@@ -140,10 +238,11 @@ def encode_search_codes(data, inv_norms, bits, offsets, scales):
     encoder = _encode_sq8 if bits == 8 else _encode_sq4
     for start in range(0, n, _ENCODE_BLOCK):
         end = min(n, start + _ENCODE_BLOCK)
-        encoder(_normalised_block(data, inv_norms, start, end), offsets, inv_scales, codes[start:end])
+        rows = _coded_rows(_normalised_block(data, inv_norms, start, end), signs)
+        encoder(rows, offsets, inv_scales, codes[start:end])
     layout = code_layout_scales(scales, bits, width)
     means, _ = _code_statistics(codes, layout, False)
-    return SearchCodes(bits, codes, offsets, scales, means)
+    return SearchCodes(bits, codes, offsets, scales, means, signs)
 
 
 # --------------------------------------------------------------------------
@@ -206,7 +305,8 @@ def code_relative_error(data, inv_norms, neighbours, bits, quantizer, seed=0):
     """Median relative error of ``bits``-bit code distances on k-NN graph
     edges, over a sample of ``FIDELITY_SAMPLE`` points (see
     :func:`_edge_relative_errors`). ``neighbours`` are the k-NN graph's rows
-    (self excluded, -1 for missing)."""
+    (self excluded, -1 for missing); ``quantizer`` is ``(offsets, scales,
+    signs)``."""
     n = data.shape[0]
     rng = np.random.default_rng(seed)
     sample = np.sort(rng.choice(n, min(n, FIDELITY_SAMPLE), replace=False))
@@ -219,9 +319,13 @@ def code_relative_error(data, inv_norms, neighbours, bits, quantizer, seed=0):
     involved, positions = np.unique(
         np.concatenate([sample, neighbours.ravel()]), return_inverse=True
     )
-    rows = _normalised_rows(data, inv_norms, involved)
-    offsets, scales = quantizer
-    codes = encode_search_codes(rows, np.zeros(0, np.float32), bits, offsets, scales)
+    offsets, scales, signs = quantizer
+    # Rotation keeps dot products, so the rotated rows give the exact
+    # distances too
+    rows = _coded_rows(_normalised_rows(data, inv_norms, involved), signs)
+    codes = encode_search_codes(
+        rows, np.zeros(0, np.float32), bits, (offsets, scales, NO_ROTATION)
+    )
     local_sample = positions[: sample.shape[0]].astype(np.int64)
     local_neighbours = positions[sample.shape[0]:].reshape(neighbours.shape).astype(np.int64)
     errors = _edge_relative_errors(
@@ -232,22 +336,21 @@ def code_relative_error(data, inv_norms, neighbours, bits, quantizer, seed=0):
     return float(np.median(errors)) if errors.shape[0] else 0.0
 
 
-def _normalised_rows(data, inv_norms, rows):
-    out = np.ascontiguousarray(data[rows], dtype=np.float32)
-    if inv_norms.shape[0] > 0:
-        out *= inv_norms[rows, None]
-    return out
-
-
 def choose_quantization(data, inv_norms, neighbours, seed=0):
     """``(mode, quantizer, sq4_error)`` for ``quantization="auto"``: SQ4 when
     the relative error of SQ4 code distances on the k-NN graph's edges
     (:func:`code_relative_error`) is at most ``SQ4_MAX_RELATIVE_ERROR``, else
-    SQ8. ``quantizer`` is the chosen mode's ``(offsets, scales)``."""
-    quantizer4 = fit_search_quantizer(data, inv_norms, 4, seed)
-    error = code_relative_error(data, inv_norms, neighbours, 4, quantizer4, seed)
+    SQ8. ``quantizer`` is the chosen mode's ``(offsets, scales, signs)``.
+
+    Rotated codes ("rsq4"/"rsq8") are not chosen: on the Tabula Muris PCA
+    sets rotation brought SQ4 to SQ8's recall but not past SQ8's speed (M2
+    Max), and on unrotated-friendly data the padding to a power of two and
+    the per-query transform cost time.
+    """
+    quantizer = fit_search_quantizer(data, inv_norms, 4, seed)
+    error = code_relative_error(data, inv_norms, neighbours, 4, quantizer, seed)
     if error <= SQ4_MAX_RELATIVE_ERROR:
-        return "sq4", quantizer4, error
+        return "sq4", quantizer, error
     return "sq8", fit_search_quantizer(data, inv_norms, 8, seed), error
 
 
@@ -422,7 +525,7 @@ def _rerank(
 def _search_quantized_one(
     index, bits, query, tree_query, query_inv_norm, out_indices, out_priorities,
     cand_indices, cand_priorities, rerank_width, epsilon, visited, rng_state,
-    weights, pending, pending_d,
+    weights, rotated, pending, pending_d,
 ):
     """Search one query over the codes, then rerank and finish its result row."""
     cand_priorities[:] = np.inf
@@ -430,10 +533,17 @@ def _search_quantized_one(
     out_priorities[:] = np.inf
     out_indices[:] = -1
     # The query side of the code distance is the normalised float query (for
-    # int8 data, the array that descends the tree)
-    offset, scale = integer_dot_query(
-        tree_query, bits, index.q_offsets, index.q_scales, index.code_means, weights
-    )
+    # int8 data, the array that descends the tree), rotated as the codes are
+    if index.rotation_signs.shape[0] > 0:
+        rotate_row(tree_query, index.rotation_signs, rotated)
+        offset, scale = integer_dot_query(
+            rotated, bits, index.q_offsets, index.q_scales, index.code_means, weights
+        )
+    else:
+        offset, scale = integer_dot_query(
+            tree_query, bits, index.q_offsets, index.q_scales, index.code_means,
+            weights,
+        )
     n_candidates = cand_indices.shape[0]
     _search_codes(
         bits, weights, offset, scale, tree_query, cand_priorities, cand_indices,
@@ -473,6 +583,7 @@ def _search_quantized_serial(
     cand_indices = np.empty(candidate_width, dtype=np.int32)
     cand_priorities = np.empty(candidate_width, dtype=np.float32)
     weights = np.empty(index.code_means.shape, dtype=np.int8)
+    rotated = np.empty(index.rotation_signs.shape[0], dtype=np.float32)
     pending = np.empty(index.adjacency.shape[1] + 4, dtype=np.int32)
     pending_d = np.empty(4, dtype=np.float32)
     internal_rng_state = np.copy(rng_state)
@@ -482,7 +593,7 @@ def _search_quantized_serial(
             index, bits, query_points[i], tree_query_points[i],
             _query_inv_norm(query_inv_norms, i), indices[i], distances[i],
             cand_indices, cand_priorities, rerank_width, epsilon, visited,
-            internal_rng_state, weights, pending, pending_d,
+            internal_rng_state, weights, rotated, pending, pending_d,
         )
     return indices, distances
 
@@ -503,13 +614,14 @@ def _search_quantized_parallel(
         cand_indices = np.empty(candidate_width, dtype=np.int32)
         cand_priorities = np.empty(candidate_width, dtype=np.float32)
         weights = np.empty(index.code_means.shape, dtype=np.int8)
+        rotated = np.empty(index.rotation_signs.shape[0], dtype=np.float32)
         pending = np.empty(index.adjacency.shape[1] + 4, dtype=np.int32)
         pending_d = np.empty(4, dtype=np.float32)
         _search_quantized_one(
             index, bits, query_points[i], tree_query_points[i],
             _query_inv_norm(query_inv_norms, i), indices[i], distances[i],
             cand_indices, cand_priorities, rerank_width, epsilon, visited_nodes,
-            query_rng_state, weights, pending, pending_d,
+            query_rng_state, weights, rotated, pending, pending_d,
         )
     return indices, distances
 
