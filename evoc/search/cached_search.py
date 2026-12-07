@@ -32,7 +32,8 @@ from numba.experimental import structref
 from numba.extending import overload
 
 from .._numba_flags import FASTMATH_FLAGS
-from ..integer_dot import CACHE_LINE_BYTES
+from ..integer_dot import CACHE_LINE_BYTES, prefetch_row
+from ..integer_dot import default_prefetch_lines as _default_prefetch_lines
 from ._pynnd_utils import (
     check_and_mark_visited,
     select_side,
@@ -73,6 +74,8 @@ _SEARCH_STRUCT_FIELDS = [
     "tree_indices",
     "n_neighbors",
     "min_distance",
+    "prefetch_lines",
+    "adjacency_lines",
 ]
 structref.define_proxy(SearchStruct, SearchStructType, _SEARCH_STRUCT_FIELDS)
 
@@ -225,6 +228,8 @@ def _search_one(
     tree_indices,
     n_neighbors,
     min_distance,
+    prefetch_lines,
+    adjacency_lines,
 ):
     seed_d = np.empty(SEED_CAPACITY, dtype=np.float32)
     seed_i = np.empty(SEED_CAPACITY, dtype=np.int32)
@@ -273,7 +278,7 @@ def _search_one(
     d_vertex = seed_d[0]
     vertex = seed_i[0]
     n_seeds = _seed_pop(seed_d, seed_i, n_seeds)
-    pending = np.empty(4, dtype=np.int32)
+    pending = np.empty(adjacency.shape[1] + 4, dtype=np.int32)
     pending_d = np.empty(4, dtype=np.float32)
 
     while d_vertex < distance_bound:
@@ -282,8 +287,14 @@ def _search_one(
             seed_d, seed_i = _grow_seeds(
                 seed_d, seed_i, n_seeds, n_seeds + adjacency.shape[1]
             )
-        # Unvisited neighbours are compared four at a time and then considered
-        # in their original order, so the search path is unchanged.
+        if adjacency_lines > 0 and n_seeds > 0:
+            # The closest remaining candidate is likely expanded next: fetch
+            # its adjacency row (at a fixed, cache-aligned offset) while this
+            # vertex is processed.
+            prefetch_row(adjacency, seed_i[0], adjacency_lines)
+        # Gather the unvisited neighbours first, prefetching their rows, then
+        # compare them four at a time. They are considered in their original
+        # order, so the search path is unchanged.
         n_pending = 0
         row = adjacency[vertex]
         for j in range(row.shape[0]):
@@ -293,34 +304,36 @@ def _search_one(
             if check_and_mark_visited(visited, candidate) == 0:
                 pending[n_pending] = candidate
                 n_pending += 1
-                if n_pending == 4:
-                    four_distances_to(
-                        current_query, query_inv_norm, data, inv_norms, pending,
-                        pending_d,
+                if prefetch_lines > 0:
+                    prefetch_row(data, candidate, prefetch_lines)
+
+        r = 0
+        while r + 4 <= n_pending:
+            four_distances_to(
+                current_query, query_inv_norm, data, inv_norms, pending, r, pending_d
+            )
+            for s in range(4):
+                d = pending_d[s]
+                if d < distance_bound:
+                    candidate = pending[r + s]
+                    simple_heap_push(heap_priorities, heap_indices, d, candidate)
+                    n_seeds = _seed_push(seed_d, seed_i, n_seeds, d, candidate)
+                    distance_bound = _distance_bound(
+                        heap_priorities, heap_indices, epsilon, min_distance
                     )
-                    for r in range(4):
-                        d = pending_d[r]
-                        if d < distance_bound:
-                            simple_heap_push(
-                                heap_priorities, heap_indices, d, pending[r]
-                            )
-                            n_seeds = _seed_push(
-                                seed_d, seed_i, n_seeds, d, pending[r]
-                            )
-                            distance_bound = _distance_bound(
-                                heap_priorities, heap_indices, epsilon, min_distance
-                            )
-                    n_pending = 0
-        for r in range(n_pending):
+            r += 4
+        while r < n_pending:
+            candidate = pending[r]
             d = np.float32(
-                distance_to(current_query, query_inv_norm, data, inv_norms, pending[r])
+                distance_to(current_query, query_inv_norm, data, inv_norms, candidate)
             )
             if d < distance_bound:
-                simple_heap_push(heap_priorities, heap_indices, d, pending[r])
-                n_seeds = _seed_push(seed_d, seed_i, n_seeds, d, pending[r])
+                simple_heap_push(heap_priorities, heap_indices, d, candidate)
+                n_seeds = _seed_push(seed_d, seed_i, n_seeds, d, candidate)
                 distance_bound = _distance_bound(
                     heap_priorities, heap_indices, epsilon, min_distance
                 )
+            r += 1
 
         if n_seeds == 0:
             break
@@ -352,6 +365,8 @@ def search_serial(
     tree_indices = index.tree_indices
     n_neighbors = index.n_neighbors
     min_distance = index.min_distance
+    prefetch_lines = index.prefetch_lines
+    adjacency_lines = index.adjacency_lines
     internal_rng_state = np.copy(rng_state)
     for i in range(query_points.shape[0]):
         visited[:] = 0
@@ -364,7 +379,7 @@ def search_serial(
             _query_inv_norm(query_inv_norms, i), heap_priorities, heap_indices, k,
             epsilon, visited, internal_rng_state, data, inv_norms, adjacency,
             tree_hyperplanes, tree_offsets, tree_children, tree_indices,
-            n_neighbors, min_distance,
+            n_neighbors, min_distance, prefetch_lines, adjacency_lines,
         )
     return result
 
@@ -383,6 +398,8 @@ def search_parallel(
     tree_indices = index.tree_indices
     n_neighbors = index.n_neighbors
     min_distance = index.min_distance
+    prefetch_lines = index.prefetch_lines
+    adjacency_lines = index.adjacency_lines
     for i in numba.prange(query_points.shape[0]):
         # Each query needs its own visited set and rng state in parallel
         visited_nodes = np.zeros_like(visited)
@@ -397,7 +414,7 @@ def search_parallel(
             _query_inv_norm(query_inv_norms, i), heap_priorities, heap_indices, k,
             epsilon, visited_nodes, query_rng_state, data, inv_norms, adjacency,
             tree_hyperplanes, tree_offsets, tree_children, tree_indices,
-            n_neighbors, min_distance,
+            n_neighbors, min_distance, prefetch_lines, adjacency_lines,
         )
     return result
 
@@ -405,13 +422,15 @@ def search_parallel(
 @numba.njit(cache=True)
 def _new_search_struct(
     data, inv_norms, adjacency, tree_hyperplanes, tree_offsets,
-    tree_children, tree_indices, n_neighbors, min_distance,
+    tree_children, tree_indices, n_neighbors, min_distance, prefetch_lines,
+    adjacency_lines,
 ):
     # Constructing the structref in a cached function avoids compiling its
     # constructor in every process.
     return SearchStruct(
         data, inv_norms, adjacency, tree_hyperplanes, tree_offsets,
-        tree_children, tree_indices, n_neighbors, min_distance,
+        tree_children, tree_indices, n_neighbors, min_distance, prefetch_lines,
+        adjacency_lines,
     )
 
 
@@ -459,14 +478,42 @@ def _readonly_view(array):
     return view
 
 
+def default_prefetch_lines(data):
+    """Cache lines to prefetch per candidate row of ``data``.
+
+    With 128-byte cache lines (Apple silicon) whole rows: on an M2 Max that
+    beat every shorter prefix for float rows of 512 to 1280 features (2-5 KB;
+    12-30% less time per query than no prefetch, against 5-12% for the first
+    512 bytes), int8 rows of 784 bytes and 98-byte bit-packed rows.
+    Elsewhere PyNNDescent's rule (:func:`evoc.integer_dot.default_prefetch_lines`:
+    whole rows up to 1 KB, else the first 512 bytes), measured on x86.
+    """
+    if CACHE_LINE_BYTES >= 128:
+        return -(-data.shape[1] * data.itemsize // CACHE_LINE_BYTES)
+    return _default_prefetch_lines(data)
+
+
+def default_adjacency_lines(adjacency):
+    """Cache lines of the next vertex's adjacency row to prefetch (at most 2)."""
+    return min(2, adjacency.shape[1] * adjacency.itemsize // CACHE_LINE_BYTES)
+
+
 def make_search_struct(
-    data, inv_norms, adjacency, tree, n_neighbors, min_distance
+    data, inv_norms, adjacency, tree, n_neighbors, min_distance,
+    prefetch_lines=None, adjacency_lines=None,
 ):
     """Build the structref holding an index's arrays (all read-only).
 
     ``adjacency`` is the search graph from :func:`padded_adjacency`; it is
-    used as is (a copy would lose its row alignment).
+    used as is (a copy would lose its row alignment). ``prefetch_lines``
+    (cache lines prefetched per candidate row of ``data``) and
+    ``adjacency_lines`` default to :func:`default_prefetch_lines` and
+    :func:`default_adjacency_lines`; 0 disables either prefetch.
     """
+    if prefetch_lines is None:
+        prefetch_lines = default_prefetch_lines(data)
+    if adjacency_lines is None:
+        adjacency_lines = default_adjacency_lines(adjacency)
     return _new_search_struct(
         _readonly(data, data.dtype),
         _readonly(inv_norms, np.float32),
@@ -477,6 +524,8 @@ def make_search_struct(
         _readonly(tree.indices, np.int32),
         np.int64(n_neighbors),
         np.float32(min_distance),
+        np.int64(prefetch_lines),
+        np.int64(adjacency_lines),
     )
 
 

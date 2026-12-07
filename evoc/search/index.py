@@ -186,6 +186,8 @@ class SearchIndex:
         # The search reads the graph as fixed-width, cache-line aligned rows;
         # the CSR form is what is pickled (alignment does not survive pickling)
         self._adjacency = padded_adjacency(self._indptr, self._indices)
+        # Prefetch settings: None picks the defaults (attributes so that
+        # benchmarks can override them; older pickles do not have them)
         self._struct = make_search_struct(
             self._data,
             self._inv_norms,
@@ -193,6 +195,8 @@ class SearchIndex:
             self._tree,
             self.n_neighbors,
             self.min_distance,
+            prefetch_lines=getattr(self, "_prefetch_lines", None),
+            adjacency_lines=getattr(self, "_adjacency_lines", None),
         )
         self._searches = {}
         # Make sure everything is compiled (or loaded from cache) up front
