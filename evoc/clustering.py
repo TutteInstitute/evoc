@@ -30,6 +30,7 @@ from .clustering_utilities import (
 )
 from .knn_graph import knn_graph
 from .label_propagation import label_propagation_init
+from .recursive_init import recursive_init
 from .node_embedding import node_embedding
 from .graph_construction import finite_mean_distance, neighbor_graph_matrix
 from .prediction import (
@@ -53,6 +54,7 @@ from .prediction import (
 from .search.kernels import prepare_data
 
 PERSISTENCE_WEIGHTINGS = ("distance", "uniform")
+NODE_EMBEDDING_INITS = ("label_prop", "recursive", None)
 
 # node_embedding options that evoc_clusters / EVoC pass through
 # ``node_embedding_kwds``; everything else node_embedding takes is set by the
@@ -429,6 +431,7 @@ def evoc_clusters(
     prediction_data=False,
     node_embedding_kwds=None,
     persistence_weighting="uniform",
+    node_embedding_init_kwds=None,
 ):
     """Cluster data using the EVoC algorithm.
 
@@ -482,9 +485,19 @@ def evoc_clusters(
     n_epochs : int, default=200
         The number of epochs to use when training the node embedding.
 
-    node_embedding_init : str or None, default='label_prop'
-        The method to use to initialize the node embedding. If None, no initialization
-        will be used. If 'label_prop', the label propagation method will be used.
+    node_embedding_init : {'label_prop', 'recursive'} or None, default='label_prop'
+        The method to use to initialize the node embedding. 'label_prop' is
+        EVoC's label propagation initialization; 'recursive' is UMAP's
+        recursive label-propagation initialization (see
+        :func:`evoc.recursive_init.recursive_init`): gradual coarsening from
+        graph hubs, a sampled PCA anchor and Adam layouts of the coarse
+        levels. None starts from random coordinates.
+
+    node_embedding_init_kwds : dict or None, default=None
+        Options for :func:`evoc.recursive_init.recursive_init` when
+        ``node_embedding_init='recursive'`` (e.g. ``coarsening_ratio``,
+        ``base_init_threshold``, ``first_level``, ``n_embedding_epochs``,
+        ``procrustes``).
 
     symmetrize_graph : bool, default=True
         Whether to symmetrize the nearest neighbor graph before using it to
@@ -584,9 +597,15 @@ def evoc_clusters(
     prediction_data : PredictionData
         Only returned if ``prediction_data`` is True; always the last element.
     """
-    if node_embedding_init not in ("label_prop", None):
+    if node_embedding_init not in NODE_EMBEDDING_INITS:
         raise ValueError(
-            f"node_embedding_init should be 'label_prop' or None, not {node_embedding_init!r}"
+            "node_embedding_init should be 'label_prop', 'recursive' or None, "
+            f"not {node_embedding_init!r}"
+        )
+    init_kwds = dict(node_embedding_init_kwds or {})
+    if init_kwds and node_embedding_init != "recursive":
+        raise ValueError(
+            "node_embedding_init_kwds only applies to node_embedding_init='recursive'"
         )
 
     layout_kwds = check_node_embedding_kwds(node_embedding_kwds)
@@ -620,6 +639,15 @@ def evoc_clusters(
             random_state=random_state,
             data=data,
             n_label_prop_iter=n_label_prop_iter,
+        )
+    elif node_embedding_init == "recursive":
+        init_embedding = recursive_init(
+            graph,
+            data,
+            n_embedding_components,
+            random_state,
+            noise_level=noise_level,
+            **init_kwds,
         )
     elif node_embedding_init is None:
         init_embedding = None
@@ -758,9 +786,19 @@ class EVoC(BaseEstimator, ClusterMixin):
     n_epochs : int, default=200
         The number of epochs to use when training the node embedding.
 
-    node_embedding_init : str or None, default='label_prop'
-        The method to use to initialize the node embedding. If None, no initialization
-        will be used. If 'label_prop', the label propagation method will be used.
+    node_embedding_init : {'label_prop', 'recursive'} or None, default='label_prop'
+        The method to use to initialize the node embedding. 'label_prop' is
+        EVoC's label propagation initialization; 'recursive' is UMAP's
+        recursive label-propagation initialization (see
+        :func:`evoc.recursive_init.recursive_init`): gradual coarsening from
+        graph hubs, a sampled PCA anchor and Adam layouts of the coarse
+        levels. None starts from random coordinates.
+
+    node_embedding_init_kwds : dict or None, default=None
+        Options for :func:`evoc.recursive_init.recursive_init` when
+        ``node_embedding_init='recursive'`` (e.g. ``coarsening_ratio``,
+        ``base_init_threshold``, ``first_level``, ``n_embedding_epochs``,
+        ``procrustes``).
 
     symmetrize_graph : bool, default=True
         Whether to symmetrize the nearest neighbor graph before using it to
@@ -896,6 +934,7 @@ class EVoC(BaseEstimator, ClusterMixin):
         prediction_data: bool = False,
         node_embedding_kwds: dict | None = None,
         persistence_weighting: str = "uniform",
+        node_embedding_init_kwds: dict | None = None,
     ) -> None:
         self.n_neighbors = n_neighbors
         self.noise_level = noise_level
@@ -915,6 +954,7 @@ class EVoC(BaseEstimator, ClusterMixin):
         self.prediction_data = prediction_data
         self.node_embedding_kwds = node_embedding_kwds
         self.persistence_weighting = persistence_weighting
+        self.node_embedding_init_kwds = node_embedding_init_kwds
 
     def fit_predict(self, X, y=None, **fit_params):
         """Fit the model to the data and return the clustering labels.
@@ -973,6 +1013,7 @@ class EVoC(BaseEstimator, ClusterMixin):
             prediction_data=self.prediction_data,
             node_embedding_kwds=self.node_embedding_kwds,
             persistence_weighting=self.persistence_weighting,
+            node_embedding_init_kwds=self.node_embedding_init_kwds,
         )
         (
             self.cluster_layers_,
