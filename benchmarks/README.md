@@ -6,6 +6,7 @@
 | `fit_stage_bench.py` | time and peak RSS of each stage of an EVoC fit (`knn_graph`, `neighbor_graph_matrix`, `label_propagation_init`, `node_embedding`, `cluster_embedding`), k-NN recall against brute force, and ARI / AMI with the true labels |
 | `layout_quality_eval.py` | a grid of `node_embedding` options (optimizer, gradient cap, repulsion strength, hard negatives, …) scored on clustering quality, seed stability, k-NN preservation and silhouette |
 | `quantized_search_bench.py` | `SearchIndex` exact search (several `epsilon`) and SQ8 / SQ4 quantized search (several `candidate_width`): recall@10 against brute force, parallel batch, serial and single-query times, build time and memory; with `--predict`, `predict_layers` agreement with the exact search |
+| `int8_dot_bench.py` | single-threaded ns per int8 dot product: EVoC's int8 build and search loops against the `dot_s8` / `dot4_s8` kernel families, cache-hot and cold |
 | `rcm_order_experiment.py` | reverse Cuthill-McKee vertex order of the search index against its search-tree leaf order |
 
 All of them print markdown tables. Run them from the repository root with EVoC
@@ -139,7 +140,10 @@ python benchmarks/fit_stage_bench.py --seeds 3 --datasets \
 To exercise EVoC's quantized paths on the same embeddings, save an int8 copy
 (`np.round(X / np.abs(X).max() * 127).astype(np.int8)`) or a binary copy
 (`np.packbits(X > 0, axis=1)`, which EVoC reads as uint8 bit vectors) next to
-the float one and point `npy:` at it.
+the float one and point `npy:` at it. Scaling each row to the int8 range
+instead (`np.round(X / np.abs(X).max(axis=1, keepdims=True) * 127)`, saved as
+`<set>_int8_X.npy`) keeps more precision for rows of small norm; the int8
+kernel benchmarks used that.
 
 ## Search benchmarks
 
@@ -163,3 +167,19 @@ python benchmarks/predict_update_bench.py --datasets mnist --skip search predict
 `~/.cache/evoc_bench/graphs` (`--graph-cache`). Configurations are timed in
 interleaved rounds and medians reported; for before / after comparisons also
 alternate the two checkouts' runs.
+
+## Integer dot kernels
+
+```bash
+# int8 dot loops vs dot_s8 / dot4_s8, natively and on an M1 (DotProd only) target
+NUMBA_NUM_THREADS=1 python benchmarks/int8_dot_bench.py --json native.json
+NUMBA_CPU_NAME=apple-m1 NUMBA_CACHE_DIR=/tmp/nb-m1 NUMBA_NUM_THREADS=1 \
+    python benchmarks/int8_dot_bench.py --json m1.json
+
+# The SQ8 (u8 x s8) kernels against the float kernels
+NUMBA_NUM_THREADS=1 python benchmarks/integer_dot_bench.py
+```
+
+`EVOC_INTEGER_DOT=<family>` forces a kernel family (see
+`evoc.integer_dot.available_modes()` / `available_s8_modes()`); give each
+family its own `NUMBA_CACHE_DIR`, as the disk cache does not see the choice.
