@@ -61,7 +61,11 @@ from predict_update_bench import (  # noqa: E402
     tie_aware_recall,
 )
 
-from evoc.clustering import cluster_embedding, evoc_clusters  # noqa: E402
+from evoc.clustering import (  # noqa: E402
+    check_node_embedding_kwds,
+    cluster_embedding,
+    evoc_clusters,
+)
 from evoc.clustering_utilities import find_duplicates  # noqa: E402
 from evoc.graph_construction import neighbor_graph_matrix  # noqa: E402
 from evoc.knn_graph import knn_graph  # noqa: E402
@@ -281,6 +285,7 @@ def embedding_kwargs(n_components, init, random_state, params):
         verbose=False,
         reproducible_flag=params["reproducible_flag"],
         initial_alpha=0.1,
+        **check_node_embedding_kwds(params.get("node_embedding_kwds")),
     )
 
 
@@ -294,6 +299,7 @@ def clustering_kwargs(params):
         reproducible_flag=params["reproducible_flag"],
         min_similarity_threshold=params["min_similarity_threshold"],
         max_layers=params["max_layers"],
+        persistence_weighting=params["persistence_weighting"],
     )
 
 
