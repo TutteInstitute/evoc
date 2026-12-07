@@ -49,10 +49,6 @@ def _array(dtype, ndim, readonly=False):
     return types.Array(dtype, ndim, "C", readonly=readonly)
 
 
-_HEAP_TYPE = types.Tuple(
-    (_array(types.int32, 2), _array(types.float32, 2), _array(types.uint8, 2))
-)
-
 
 @structref.register
 class SearchStructType(types.StructRef):
@@ -76,6 +72,7 @@ _SEARCH_STRUCT_FIELDS = [
     "min_distance",
     "prefetch_lines",
     "adjacency_lines",
+    "vertex_order",
 ]
 structref.define_proxy(SearchStruct, SearchStructType, _SEARCH_STRUCT_FIELDS)
 
@@ -349,12 +346,28 @@ def _query_inv_norm(query_inv_norms, i):
     return np.float32(1.0)
 
 
+@numba.njit(inline="always")
+def _finish_row(heap_indices, heap_priorities, vertex_order):
+    """Sort a result heap row nearest first (as ``deheap_sort``) and map its
+    indices to the original training order (-1 stays -1)."""
+    for j in range(heap_indices.shape[0] - 1, 0, -1):
+        heap_indices[0], heap_indices[j] = heap_indices[j], heap_indices[0]
+        heap_priorities[0], heap_priorities[j] = heap_priorities[j], heap_priorities[0]
+        siftdown(heap_priorities[:j], heap_indices[:j], 0)
+    for j in range(heap_indices.shape[0]):
+        if heap_indices[j] >= 0:
+            heap_indices[j] = vertex_order[heap_indices[j]]
+
+
 # Arguments are in the order SearchIndex.query passes them, after the index
 # struct, so that functools.partial(entry_point, struct) can be called directly.
+# Each call searches, sorts each row's results and maps them to the original
+# training order, returning (indices, distances): calls from Python cost
+# microseconds, so everything happens in one.
 @numba.njit(fastmath=FASTMATH_FLAGS, cache=True)
 def search_serial(
-    index, query_points, tree_query_points, query_inv_norms, result, k, epsilon,
-    visited, rng_state,
+    index, query_points, tree_query_points, query_inv_norms, k, epsilon, visited,
+    rng_state,
 ):
     data = index.data
     inv_norms = index.inv_norms
@@ -367,11 +380,15 @@ def search_serial(
     min_distance = index.min_distance
     prefetch_lines = index.prefetch_lines
     adjacency_lines = index.adjacency_lines
+    vertex_order = index.vertex_order
+    n_queries = query_points.shape[0]
+    indices = np.empty((n_queries, k), dtype=np.int32)
+    distances = np.empty((n_queries, k), dtype=np.float32)
     internal_rng_state = np.copy(rng_state)
-    for i in range(query_points.shape[0]):
+    for i in range(n_queries):
         visited[:] = 0
-        heap_priorities = result[1][i]
-        heap_indices = result[0][i]
+        heap_priorities = distances[i]
+        heap_indices = indices[i]
         heap_priorities[:] = np.inf
         heap_indices[:] = -1
         _search_one(
@@ -381,13 +398,14 @@ def search_serial(
             tree_hyperplanes, tree_offsets, tree_children, tree_indices,
             n_neighbors, min_distance, prefetch_lines, adjacency_lines,
         )
-    return result
+        _finish_row(heap_indices, heap_priorities, vertex_order)
+    return indices, distances
 
 
 @numba.njit(fastmath=FASTMATH_FLAGS, cache=True, parallel=True)
 def search_parallel(
-    index, query_points, tree_query_points, query_inv_norms, result, k, epsilon,
-    visited, rng_state,
+    index, query_points, tree_query_points, query_inv_norms, k, epsilon, visited,
+    rng_state,
 ):
     data = index.data
     inv_norms = index.inv_norms
@@ -400,13 +418,17 @@ def search_parallel(
     min_distance = index.min_distance
     prefetch_lines = index.prefetch_lines
     adjacency_lines = index.adjacency_lines
-    for i in numba.prange(query_points.shape[0]):
+    vertex_order = index.vertex_order
+    n_queries = query_points.shape[0]
+    indices = np.empty((n_queries, k), dtype=np.int32)
+    distances = np.empty((n_queries, k), dtype=np.float32)
+    for i in numba.prange(n_queries):
         # Each query needs its own visited set and rng state in parallel
         visited_nodes = np.zeros_like(visited)
         query_rng_state = np.copy(rng_state)
         query_rng_state[0] += i
-        heap_priorities = result[1][i]
-        heap_indices = result[0][i]
+        heap_priorities = distances[i]
+        heap_indices = indices[i]
         heap_priorities[:] = np.inf
         heap_indices[:] = -1
         _search_one(
@@ -416,21 +438,22 @@ def search_parallel(
             tree_hyperplanes, tree_offsets, tree_children, tree_indices,
             n_neighbors, min_distance, prefetch_lines, adjacency_lines,
         )
-    return result
+        _finish_row(heap_indices, heap_priorities, vertex_order)
+    return indices, distances
 
 
 @numba.njit(cache=True)
 def _new_search_struct(
     data, inv_norms, adjacency, tree_hyperplanes, tree_offsets,
     tree_children, tree_indices, n_neighbors, min_distance, prefetch_lines,
-    adjacency_lines,
+    adjacency_lines, vertex_order,
 ):
     # Constructing the structref in a cached function avoids compiling its
     # constructor in every process.
     return SearchStruct(
         data, inv_norms, adjacency, tree_hyperplanes, tree_offsets,
         tree_children, tree_indices, n_neighbors, min_distance, prefetch_lines,
-        adjacency_lines,
+        adjacency_lines, vertex_order,
     )
 
 
@@ -499,7 +522,7 @@ def default_adjacency_lines(adjacency):
 
 
 def make_search_struct(
-    data, inv_norms, adjacency, tree, n_neighbors, min_distance,
+    data, inv_norms, adjacency, tree, n_neighbors, min_distance, vertex_order,
     prefetch_lines=None, adjacency_lines=None,
 ):
     """Build the structref holding an index's arrays (all read-only).
@@ -509,6 +532,7 @@ def make_search_struct(
     (cache lines prefetched per candidate row of ``data``) and
     ``adjacency_lines`` default to :func:`default_prefetch_lines` and
     :func:`default_adjacency_lines`; 0 disables either prefetch.
+    ``vertex_order[i]`` is the original training row of stored row ``i``.
     """
     if prefetch_lines is None:
         prefetch_lines = default_prefetch_lines(data)
@@ -526,6 +550,7 @@ def make_search_struct(
         np.float32(min_distance),
         np.int64(prefetch_lines),
         np.int64(adjacency_lines),
+        _readonly(vertex_order, np.int32),
     )
 
 
@@ -533,10 +558,11 @@ def make_cached_search_function(struct, query_dtype, tree_query_dtype, parallel)
     """Bind an index struct to the cached search function.
 
     Returns a callable ``search(query_points, tree_query_points,
-    query_inv_norms, result, k, epsilon, visited, rng_state) -> result``. When
-    the compiled entry point is available it is called directly; it only checks
-    dtypes, so callers must pass C-contiguous 2-D queries of the right dtypes
-    and a result heap from ``make_heap`` (``SearchIndex.query`` does).
+    query_inv_norms, k, epsilon, visited, rng_state) -> (indices, distances)``,
+    each row nearest first, with indices in the original training order. When
+    the compiled entry point is available it is called directly; it only
+    checks dtypes, so callers must pass C-contiguous 2-D queries of the right
+    dtypes (``SearchIndex.query`` does).
     """
     dispatcher = search_parallel if parallel else search_serial
     signature = (
@@ -544,7 +570,6 @@ def make_cached_search_function(struct, query_dtype, tree_query_dtype, parallel)
         _array(numba.from_dtype(np.dtype(query_dtype)), 2),
         _array(numba.from_dtype(np.dtype(tree_query_dtype)), 2),
         _array(types.float32, 1),
-        _HEAP_TYPE,
         types.int64,
         types.float32,
         _array(types.uint8, 1),
@@ -562,33 +587,12 @@ def make_cached_search_function(struct, query_dtype, tree_query_dtype, parallel)
         return functools.partial(entry_point, struct)
 
     def search(
-        query_points, tree_query_points, query_inv_norms, result, k, epsilon,
-        visited, rng_state,
+        query_points, tree_query_points, query_inv_norms, k, epsilon, visited,
+        rng_state,
     ):
         return dispatcher(
-            struct, query_points, tree_query_points, query_inv_norms, result,
+            struct, query_points, tree_query_points, query_inv_norms,
             np.int64(k), np.float32(epsilon), visited, rng_state,
         )
 
     return search
-
-
-# deheap_sort variants with on-disk caching
-@numba.njit(cache=True)
-def deheap_sort_serial(indices, distances):
-    for i in range(indices.shape[0]):
-        for j in range(indices.shape[1] - 1, 0, -1):
-            indices[i, 0], indices[i, j] = indices[i, j], indices[i, 0]
-            distances[i, 0], distances[i, j] = distances[i, j], distances[i, 0]
-            siftdown(distances[i, :j], indices[i, :j], 0)
-    return indices, distances
-
-
-@numba.njit(parallel=True, cache=True)
-def deheap_sort_parallel(indices, distances):
-    for i in numba.prange(indices.shape[0]):
-        for j in range(indices.shape[1] - 1, 0, -1):
-            indices[i, 0], indices[i, j] = indices[i, j], indices[i, 0]
-            distances[i, 0], distances[i, j] = distances[i, j], distances[i, 0]
-            siftdown(distances[i, :j], indices[i, :j], 0)
-    return indices, distances

@@ -4,10 +4,8 @@ import numpy as np
 from sklearn.utils import check_random_state
 
 from ..int8_nndescent import int8_inverse_norms
-from ._pynnd_utils import FlatTree, make_heap, resort_tree_indices
+from ._pynnd_utils import FlatTree, resort_tree_indices
 from .cached_search import (
-    deheap_sort_parallel,
-    deheap_sort_serial,
     make_cached_search_function,
     make_search_struct,
     padded_adjacency,
@@ -195,6 +193,7 @@ class SearchIndex:
             self._tree,
             self.n_neighbors,
             self.min_distance,
+            self.order,
             prefetch_lines=getattr(self, "_prefetch_lines", None),
             adjacency_lines=getattr(self, "_adjacency_lines", None),
         )
@@ -210,11 +209,8 @@ class SearchIndex:
             tree_query_dtype = (
                 np.uint8 if self.input_dtype == np.uint8 else np.float32
             )
-            self._searches[parallel] = (
-                make_cached_search_function(
-                    self._struct, query_dtype, tree_query_dtype, parallel
-                ),
-                deheap_sort_parallel if parallel else deheap_sort_serial,
+            self._searches[parallel] = make_cached_search_function(
+                self._struct, query_dtype, tree_query_dtype, parallel
             )
         return self._searches[parallel]
 
@@ -309,21 +305,16 @@ class SearchIndex:
                     queries.shape[0] >= PARALLEL_MIN_QUERIES
                     and numba.get_num_threads() > 1
                 )
-        search, deheap = self._get_search(bool(parallel))
-        result = make_heap(queries.shape[0], k)
-        search(
+        search = self._get_search(bool(parallel))
+        indices, distances = search(
             queries,
             tree_queries,
             inv_norms,
-            result,
             np.int64(k),
             np.float32(epsilon),
             self._visited,
             self._rng_state,
         )
-        indices, distances = deheap(result[0], result[1])
-        found = indices >= 0
-        indices[found] = self.order[indices[found]]
         if zero_rows is not None and np.any(zero_rows):
             indices[zero_rows] = -1
             distances[zero_rows] = np.inf
