@@ -10,6 +10,7 @@ from .cached_search import (
     deheap_sort_serial,
     make_cached_search_function,
     make_search_struct,
+    padded_adjacency,
 )
 from .diversify import diversify
 from .hub_tree import make_hub_search_tree
@@ -182,11 +183,13 @@ class SearchIndex:
 
     def _init_search(self):
         self._visited = np.zeros(self.n_samples // 8 + 1, dtype=np.uint8)
+        # The search reads the graph as fixed-width, cache-line aligned rows;
+        # the CSR form is what is pickled (alignment does not survive pickling)
+        self._adjacency = padded_adjacency(self._indptr, self._indices)
         self._struct = make_search_struct(
             self._data,
             self._inv_norms,
-            self._indptr,
-            self._indices,
+            self._adjacency,
             self._tree,
             self.n_neighbors,
             self.min_distance,
@@ -324,7 +327,7 @@ class SearchIndex:
 
     def __getstate__(self):
         state = self.__dict__.copy()
-        for key in ("_struct", "_searches", "_visited"):
+        for key in ("_struct", "_searches", "_visited", "_adjacency"):
             state.pop(key, None)
         return state
 

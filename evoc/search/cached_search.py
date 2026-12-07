@@ -32,6 +32,7 @@ from numba.experimental import structref
 from numba.extending import overload
 
 from .._numba_flags import FASTMATH_FLAGS
+from ..integer_dot import CACHE_LINE_BYTES
 from ._pynnd_utils import (
     check_and_mark_visited,
     select_side,
@@ -65,8 +66,7 @@ class SearchStruct(structref.StructRefProxy):
 _SEARCH_STRUCT_FIELDS = [
     "data",
     "inv_norms",
-    "indptr",
-    "indices",
+    "adjacency",
     "tree_hyperplanes",
     "tree_offsets",
     "tree_children",
@@ -218,8 +218,7 @@ def _search_one(
     rng_state,
     data,
     inv_norms,
-    indptr,
-    indices,
+    adjacency,
     tree_hyperplanes,
     tree_offsets,
     tree_children,
@@ -278,18 +277,19 @@ def _search_one(
     pending_d = np.empty(4, dtype=np.float32)
 
     while d_vertex < distance_bound:
-        row_start = indptr[vertex]
-        row_end = indptr[vertex + 1]
         # Every neighbour may be pushed: make room first
-        if n_seeds + (row_end - row_start) > seed_d.shape[0]:
+        if n_seeds + adjacency.shape[1] > seed_d.shape[0]:
             seed_d, seed_i = _grow_seeds(
-                seed_d, seed_i, n_seeds, n_seeds + (row_end - row_start)
+                seed_d, seed_i, n_seeds, n_seeds + adjacency.shape[1]
             )
         # Unvisited neighbours are compared four at a time and then considered
         # in their original order, so the search path is unchanged.
         n_pending = 0
-        for j in range(row_start, row_end):
-            candidate = indices[j]
+        row = adjacency[vertex]
+        for j in range(row.shape[0]):
+            candidate = row[j]
+            if candidate < 0:
+                break
             if check_and_mark_visited(visited, candidate) == 0:
                 pending[n_pending] = candidate
                 n_pending += 1
@@ -345,8 +345,7 @@ def search_serial(
 ):
     data = index.data
     inv_norms = index.inv_norms
-    indptr = index.indptr
-    indices = index.indices
+    adjacency = index.adjacency
     tree_hyperplanes = index.tree_hyperplanes
     tree_offsets = index.tree_offsets
     tree_children = index.tree_children
@@ -363,7 +362,7 @@ def search_serial(
         _search_one(
             query_points[i], tree_query_points[i],
             _query_inv_norm(query_inv_norms, i), heap_priorities, heap_indices, k,
-            epsilon, visited, internal_rng_state, data, inv_norms, indptr, indices,
+            epsilon, visited, internal_rng_state, data, inv_norms, adjacency,
             tree_hyperplanes, tree_offsets, tree_children, tree_indices,
             n_neighbors, min_distance,
         )
@@ -377,8 +376,7 @@ def search_parallel(
 ):
     data = index.data
     inv_norms = index.inv_norms
-    indptr = index.indptr
-    indices = index.indices
+    adjacency = index.adjacency
     tree_hyperplanes = index.tree_hyperplanes
     tree_offsets = index.tree_offsets
     tree_children = index.tree_children
@@ -397,8 +395,8 @@ def search_parallel(
         _search_one(
             query_points[i], tree_query_points[i],
             _query_inv_norm(query_inv_norms, i), heap_priorities, heap_indices, k,
-            epsilon, visited_nodes, query_rng_state, data, inv_norms, indptr,
-            indices, tree_hyperplanes, tree_offsets, tree_children, tree_indices,
+            epsilon, visited_nodes, query_rng_state, data, inv_norms, adjacency,
+            tree_hyperplanes, tree_offsets, tree_children, tree_indices,
             n_neighbors, min_distance,
         )
     return result
@@ -406,13 +404,13 @@ def search_parallel(
 
 @numba.njit(cache=True)
 def _new_search_struct(
-    data, inv_norms, indptr, indices, tree_hyperplanes, tree_offsets,
+    data, inv_norms, adjacency, tree_hyperplanes, tree_offsets,
     tree_children, tree_indices, n_neighbors, min_distance,
 ):
     # Constructing the structref in a cached function avoids compiling its
     # constructor in every process.
     return SearchStruct(
-        data, inv_norms, indptr, indices, tree_hyperplanes, tree_offsets,
+        data, inv_norms, adjacency, tree_hyperplanes, tree_offsets,
         tree_children, tree_indices, n_neighbors, min_distance,
     )
 
@@ -423,15 +421,56 @@ def _readonly(array, dtype):
     return view
 
 
+@numba.njit(cache=True)
+def _fill_padded_adjacency(indptr, indices, out):
+    for i in range(out.shape[0]):
+        start = indptr[i]
+        degree = indptr[i + 1] - start
+        for j in range(degree):
+            out[i, j] = indices[start + j]
+        for j in range(degree, out.shape[1]):
+            out[i, j] = -1
+
+
+def padded_adjacency(indptr, indices, alignment=CACHE_LINE_BYTES):
+    """The CSR graph as fixed-width int32 rows, -1 padded, each row starting
+    on an ``alignment``-byte boundary (a cache line).
+
+    Row ``v`` lives at a fixed offset, so the search can locate (and prefetch)
+    a vertex's neighbours without first reading ``indptr[v]``; the search
+    stops reading a row at its first -1.
+    """
+    n = indptr.shape[0] - 1
+    per_line = alignment // 4
+    max_degree = int(np.max(np.diff(indptr))) if n > 0 else 0
+    slots = max(per_line, -(-max_degree // per_line) * per_line)
+    buffer = np.empty(n * slots + per_line, dtype=np.int32)
+    offset = (-buffer.ctypes.data % alignment) // 4
+    adjacency = buffer[offset : offset + n * slots].reshape(n, slots)
+    _fill_padded_adjacency(
+        np.ascontiguousarray(indptr), np.ascontiguousarray(indices), adjacency
+    )
+    return adjacency
+
+
+def _readonly_view(array):
+    view = array.view()
+    view.flags.writeable = False
+    return view
+
+
 def make_search_struct(
-    data, inv_norms, indptr, indices, tree, n_neighbors, min_distance
+    data, inv_norms, adjacency, tree, n_neighbors, min_distance
 ):
-    """Build the structref holding an index's arrays (all read-only)."""
+    """Build the structref holding an index's arrays (all read-only).
+
+    ``adjacency`` is the search graph from :func:`padded_adjacency`; it is
+    used as is (a copy would lose its row alignment).
+    """
     return _new_search_struct(
         _readonly(data, data.dtype),
         _readonly(inv_norms, np.float32),
-        _readonly(indptr, np.int32),
-        _readonly(indices, np.int32),
+        _readonly_view(adjacency),
         _readonly(tree.hyperplanes, tree.hyperplanes.dtype),
         _readonly(tree.offsets, np.float32),
         _readonly(tree.children, np.int32),

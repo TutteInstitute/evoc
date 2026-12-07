@@ -299,3 +299,25 @@ def test_seed_heap_matches_heapq():
         expected.append(heapq.heappop(heap))
     assert np.array_equal(got_d, np.array([e[0] for e in expected], np.float32))
     assert np.array_equal(got_i, np.array([e[1] for e in expected], np.int32))
+
+
+def test_aligned_adjacency_survives_pickling(fitted):
+    from evoc.integer_dot import CACHE_LINE_BYTES
+
+    _, _, _, _, _, index = fitted
+    restored = pickle.loads(pickle.dumps(index))
+    assert "_adjacency" not in index.__getstate__()
+    for ix in (index, restored):
+        adjacency = ix._adjacency
+        assert adjacency.dtype == np.int32
+        assert adjacency.ctypes.data % CACHE_LINE_BYTES == 0
+        assert (adjacency.shape[1] * 4) % CACHE_LINE_BYTES == 0
+        degrees = np.diff(ix._indptr)
+        assert adjacency.shape[1] >= degrees.max()
+        for v in range(0, ix.n_samples, 97):
+            row = adjacency[v]
+            np.testing.assert_array_equal(
+                row[: degrees[v]], ix._indices[ix._indptr[v] : ix._indptr[v + 1]]
+            )
+            assert np.all(row[degrees[v]:] == -1)
+    np.testing.assert_array_equal(index._adjacency, restored._adjacency)
