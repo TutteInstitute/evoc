@@ -133,7 +133,9 @@ class SearchIndex:
 
         # Search tree (built from the undiversified graph, as pynndescent does)
         if self.input_dtype == np.int8:
-            tree_data = data.astype(np.float32) * inv_norms[:, None]
+            # Scale in place: one n x d float32 array rather than two
+            tree_data = data.astype(np.float32)
+            tree_data *= inv_norms[:, None]
         else:
             tree_data = data
         tree = make_hub_search_tree(
@@ -251,7 +253,8 @@ class SearchIndex:
             X = np.ascontiguousarray(X)
             inv_norms = int8_inverse_norms(X)
             zero_rows = inv_norms == 0
-            tree_X = X.astype(np.float32) * inv_norms[:, None]
+            tree_X = X.astype(np.float32)
+            tree_X *= inv_norms[:, None]
             return X, tree_X, inv_norms, zero_rows
         X = np.array(X, dtype=np.float32, order="C", copy=True)
         norms = np.sqrt(np.einsum("ij,ij->i", X, X))
