@@ -297,7 +297,7 @@ def bench_update(name, X, y, Q, yq, seeds):
         (update_module, "update_knn_graph", "k-NN"),
         (clustering, "neighbor_graph_matrix", "fuzzy graph"),
         (clustering, "node_embedding", "embedding"),
-        (clustering, "refine_positions", "embedding"),
+        (clustering, "refine_like_fit", "embedding"),
         (clustering, "cluster_embedding", "recluster"),
     ]
     originals = [getattr(module, attr) for module, attr, _ in patched]
