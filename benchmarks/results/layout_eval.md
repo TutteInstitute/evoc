@@ -4,7 +4,161 @@ Does UMAP 0.6's layout machinery (Adam, the tanh soft gradient cap that makes
 high repulsion usable, hard-negative mining, the radial lookup table) improve
 EVoC's clustering, or does it blur the density contrast HDBSCAN relies on?
 
-## Summary
+## New defaults
+
+EVoC now uses a new default layout and a new way of choosing layers:
+
+- **Layout:** Adam with the tanh-capped repulsion at strength 4,
+  `adam_alpha=2`, 200 epochs.
+- **Layer selection:** `persistence_weighting="uniform"`.
+
+The earlier behaviour is still available and gives bit-identical seeded
+output:
+
+```python
+EVoC(n_epochs=50, node_embedding_kwds={"optimizer": None, "gradient_cap": "clip",
+     "repulsion_strength": 1.0}, persistence_weighting="distance")
+```
+
+The grids further down were run with this earlier behaviour as the base
+(`--legacy-base`). In them, "default" means that earlier default.
+
+### Why layer selection changed too
+
+On its own, the Adam layout at strength 4 regressed badly on MNIST. ARI of the
+layer closest to 10 clusters fell from 0.898 to 0.746 ± 0.175, and on
+MNIST-int8 from 0.906 to 0.419. No layer between about 16 and 3 clusters was
+returned.
+
+The embedding itself was better. Forcing `approx_n_clusters=10` on the same
+embeddings gave ARI 0.939 (MNIST) and 0.940 (MNIST-int8), with seed ARI 0.98,
+against 0.898 / 0.906 for the old default.
+
+The cause was in layer selection, in two steps:
+
+1. Layers are peaks of total persistence over minimum cluster sizes. Each
+   cluster's lifetime there is weighted by `exp(-d)`, where `d` is the
+   embedding distance at which the cluster splits.
+2. Peaks are taken by persistence. A peak whose clusters overlap a chosen
+   layer's (Jaccard similarity above 0.2) is dropped.
+
+The weight in step 1 depends on the embedding's absolute scale. The
+strength-4 layout is about twice as spread out (RMS radius 8.9 against 4.3).
+So its coarse splits happen at larger distances and are down-weighted. The
+16-cluster peak then outranked the 11-cluster peak (ARI 0.888). Their cluster
+sets overlap with Jaccard similarity 0.29, so step 2 dropped the 11-cluster
+peak.
+
+Scaling the embedding by 0.25 before clustering brought the 11-cluster layer
+back. Scaling the old layout's embedding anywhere from ×0.25 to ×2 changed
+nothing. `persistence_weighting="uniform"` drops the distance weight and ranks
+peaks by their lifetime in cluster sizes alone, which no rescaling of the
+embedding can change.
+
+### Results
+
+The table compares, by dataset and embedding dimension: the old default
+("old"), uniform weighting alone ("old+U"), the new layout with the old
+weighting ("new layout"), the new default ("new"), and Adam at strength 2
+with uniform weighting ("rep2+U"). Each cell is AMI of the layer closest to
+the class count (noise as a class), with coverage in brackets; then seed ARI.
+
+| data | old | old+U | new layout | **new** | rep2+U |
+|---|---|---|---|---|---|
+| MNIST 4-D | 0.895 (0.95) / 0.94 | 0.895 (0.95) / 0.94 | 0.835 (0.89) / 0.63 | **0.914 (0.98) / 0.95** | 0.915 (0.98) / 0.95 |
+| MNIST-int8 4-D | 0.900 (0.95) / 0.95 | 0.900 (0.95) / 0.95 | 0.694 (0.74) / 0.37 | **0.903 (0.97) / 0.92** | 0.924 (0.99) / 0.99 |
+| Fashion 4-D | 0.566 (0.78) / 0.55 | 0.566 (0.78) / 0.55 | 0.557 (0.86) / 0.65 | **0.572 (0.89) / 0.71** | 0.587 (0.88) / 0.83 |
+| TMS FACS 4-D | 0.657 (0.67) / 0.36 | 0.607 (0.59) / 0.41 | 0.680 (0.71) / 0.44 | **0.687 (0.73) / 0.42** | 0.676 (0.72) / 0.38 |
+| TMS droplet 4-D | 0.623 (0.66) / 0.45 | 0.619 (0.66) / 0.44 | 0.651 (0.73) / 0.46 | **0.650 (0.72) / 0.39** | 0.630 (0.66) / 0.48 |
+| DBpedia 4-D | 0.643 (0.62) / 0.47 | 0.643 (0.62) / 0.47 | 0.683 (0.70) / 0.44 | **0.694 (0.72) / 0.44** | 0.670 (0.68) / 0.41 |
+| CIFAR-100 4-D | 0.782 (0.79) / 0.54 | 0.795 (0.81) / 0.57 | 0.799 (0.84) / 0.47 | **0.821 (0.88) / 0.58** | 0.803 (0.84) / 0.51 |
+| MNIST 12-D | 0.896 (0.94) / 0.95 | 0.896 (0.94) / 0.95 | 0.722 (0.83) / 0.33 | **0.917 (0.99) / 0.95** | 0.923 (0.99) / 0.99 |
+| Fashion 12-D | 0.525 (0.73) / 0.56 | 0.530 (0.72) / 0.62 | 0.575 (0.90) / 0.63 | **0.588 (0.91) / 0.72** | 0.595 (0.88) / 0.85 |
+| TMS FACS 12-D | 0.583 (0.55) / 0.40 | 0.599 (0.57) / 0.44 | 0.698 (0.77) / 0.42 | **0.670 (0.72) / 0.33** | 0.600 (0.59) / 0.33 |
+| TMS droplet 12-D | 0.593 (0.60) / 0.49 | 0.605 (0.62) / 0.49 | 0.636 (0.69) / 0.41 | **0.628 (0.68) / 0.35** | 0.615 (0.62) / 0.46 |
+| DBpedia 12-D | 0.633 (0.61) / 0.49 | 0.633 (0.61) / 0.49 | 0.684 (0.72) / 0.47 | **0.689 (0.72) / 0.41** | 0.677 (0.70) / 0.49 |
+| CIFAR-100 12-D | 0.766 (0.76) / 0.55 | 0.791 (0.80) / 0.58 | 0.779 (0.81) / 0.41 | **0.824 (0.88) / 0.60** | 0.806 (0.85) / 0.57 |
+
+ARI of the same layer, old → new default:
+
+- MNIST: 0.898 → 0.922 (4-D), 0.895 → 0.925 (12-D);
+- Fashion: 0.356 → 0.397 (4-D), 0.296 → 0.425 (12-D);
+- CIFAR-100: 0.193 → 0.394 (4-D), 0.149 → 0.406 (12-D).
+
+How the new default compares with the old one:
+
+- **AMI** is higher on 12 of 13 dataset / dimension pairs and level on
+  MNIST-int8 at 4-D. Coverage is higher everywhere.
+- **Seed agreement** is the same or higher on the coarse sets, CIFAR-100 and
+  TMS FACS 4-D. It is lower on:
+  - TMS droplet: 0.39 against 0.45 at 4-D, 0.35 against 0.49 at 12-D;
+  - TMS FACS 12-D: 0.33 against 0.40;
+  - DBpedia: 0.44 against 0.47 at 4-D, 0.41 against 0.49 at 12-D.
+
+The comparison with the other columns:
+
+- **Uniform weighting with the old layout** is mixed. On TMS FACS 4-D it
+  falls from 0.657 to 0.607. Its value comes with the more spread-out layout.
+- **Adam at strength 2** is better on the coarse sets but weaker on the
+  fine-grained ones (TMS FACS 12-D: 0.600). Strength 4 is the better default
+  across both.
+
+### Cost
+
+Whole `evoc_clusters` fit (`fit_stage_bench.py`, 3 seeds, 12 threads):
+
+| data | old: layout / total (s) | new: layout / total (s) |
+|---|---|---|
+| MNIST (70k × 784) | 0.42 / 2.76 | 0.77 / 3.00 |
+| Fashion (70k × 784) | 0.44 / 2.51 | 0.79 / 2.80 |
+| TMS FACS (111k × 512) | 0.69 / 4.07 | 1.23 / 4.29 |
+| DBpedia (338k × 384) | 1.93 / 12.73 | 3.75 / 14.57 |
+
+200 Adam epochs cost about 1.8× the old 50 momentum epochs. That adds 5-15%
+to a whole fit, where the k-NN graph and the clustering dominate.
+
+The Adam layout is deterministic for a given `random_state` with any number of
+threads. So the layout no longer needs `reproducible_flag`. The clustering
+step still follows `random_state` as before.
+
+### Predict and update
+
+`predict` (vote, the default method) is unaffected by the layout options.
+`embed()` / `predict(method="embedding")` and `update` place new points by
+refining their positions under the fit's repulsion strength and gradient cap.
+
+The first version of this refinement took Adam steps after an Adam fit. That
+overshot over 10 epochs and left new points outside the clusters of the finer
+layers: on MNIST layer 0, 0.87 of new points were noise against 0.76 for
+votes. Refinement now takes SGD steps on the fit's kernel. In a comparison of
+Adam (three step sizes), SGD and the old refinement, SGD gave noise rates
+matching votes and the training data, and the best agreement with votes on
+every layer.
+
+`predict_update_bench.py`: fit on the 60k training rows, then predict or add
+the 10k test rows. Seeds 0-1.
+
+| | old default | new default |
+|---|---|---|
+| MNIST `labels_` layer (10 clusters): vote vs refit / vs truth | 0.920 / 0.899 | 0.961 / 0.924 |
+| MNIST `labels_` layer: embedding vs refit / vs truth | 0.923 / 0.896 | 0.950 / 0.915 |
+| MNIST layer 0: embedding vs refit, predicted noise (train noise) | 0.149, 0.78 (0.73) | 0.145, 0.72 (0.72) |
+| Fashion `labels_` layer: vote / embedding vs refit | 0.466 / 0.472 (7 clusters) | 0.552 / 0.553 (12 clusters) |
+| MNIST update 10k (`optimize="new"`): stability / agreement with refit | 0.982 / 0.934 | 0.998 / 0.976 |
+| Fashion update 10k (`optimize="new"`): stability / agreement with refit | 0.641 / 0.604 | 0.749 / 0.657 |
+| MNIST update 10k (`optimize="all"`): stability / drift | 0.974 / 0.98 | 0.997 / 3.87 |
+
+Two things change with `optimize="all"`:
+
+- **Drift is larger.** Drift is measured in median embedding nearest-neighbour
+  distances. Existing points now move about 4 of these, against 1 before, even
+  though their labels are more stable.
+- **The learning rate is relative.** The rerun Adam layout scales its learning
+  rate by `initial_alpha / 0.1`, so `initial_alpha` means the same as before
+  relative to the fit.
+
+
+## Summary of the option grids
 
 The evaluation has two parts. The first used MNIST and Fashion-MNIST, which
 have 10 classes of about 7,000 points each. The second used four larger sets
@@ -74,7 +228,7 @@ lookup table speeds up tanh layouts by 15-30% single-threaded.
 ## Fine-grained datasets
 
 Same pipeline as below: `evoc_clusters` defaults with `n_neighbors=15`, so a
-4-D embedding. Seeds 0-2. Grids `--stage fine fine-epochs` in
+4-D embedding. Seeds 0-2. Grids `--legacy-base --stage fine fine-epochs` in
 `benchmarks/layout_quality_eval.py`; the sets are built by
 `benchmarks/make_finegrained_sets.py` (see `benchmarks/README.md`). With
 100-200 classes the layer closest to the class count jumps between about 80
@@ -393,9 +547,9 @@ coverage, and ARI between seeds (mean over 3 seeds):
   number of classes (noise as its own class), clustered-only ARI with
   coverage, best-layer ARI, layers, ARI between seeds, k-NN preservation
   (k = 15), silhouette on non-noise points (10k sample), layout time.
-- Reproduce: `python benchmarks/layout_quality_eval.py --datasets mnist fashion
+- Reproduce: `python benchmarks/layout_quality_eval.py --legacy-base --datasets mnist fashion
   --seeds 3 --stage a b` (likewise `c`, `d epochs`), `--node-embedding-dim 12`
-  for the 12-D check, `python benchmarks/layout_timing.py --epochs 50 200`, and
+  for the 12-D check, `python benchmarks/layout_timing.py --legacy-base --epochs 50 200`, and
   `python benchmarks/summarize_layout_eval.py benchmarks/results/layout_eval_json/*.json`
   for these tables. Raw results are in `layout_eval_json/`.
 

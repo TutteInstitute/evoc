@@ -1,0 +1,2358 @@
+{
+ "meta": {
+  "script": "layout_quality_eval.py",
+  "argv": [
+   "--datasets",
+   "mnist",
+   "fashion",
+   "mnist-int8",
+   "--seeds",
+   "3",
+   "--configs",
+   "/private/tmp/claude-501/-Users-leland-Source-evoc--claude-worktrees-track-l-layout-cf1655/9a8edaa8-53a5-459d-852f-8c281806e9e2/scratchpad/cand.json",
+   "--json",
+   "benchmarks/results/layout_eval_json/candidate_coarse_4d.json"
+  ],
+  "args": {
+   "datasets": [
+    "mnist",
+    "fashion",
+    "mnist-int8"
+   ],
+   "seeds": 3,
+   "order": "shuffled",
+   "n_threads": null,
+   "max_rows": null,
+   "data_dir": "~/.cache/evoc_bench",
+   "json": "benchmarks/results/layout_eval_json/candidate_coarse_4d.json",
+   "no_warmup": false,
+   "configs": "/private/tmp/claude-501/-Users-leland-Source-evoc--claude-worktrees-track-l-layout-cf1655/9a8edaa8-53a5-459d-852f-8c281806e9e2/scratchpad/cand.json",
+   "names": null,
+   "node_embedding_dim": null,
+   "stage": null
+  },
+  "git": "495831d",
+  "time": "2026-12-06T19:09:20",
+  "platform": "macOS-26.5-arm64-arm-64bit",
+  "python": "3.12.13",
+  "numpy": "2.5.5",
+  "numba": "0.68.1",
+  "numba_threads": 12,
+  "cpu_count": 12
+ },
+ "params": {
+  "noise_level": 0.5,
+  "base_min_cluster_size": 5,
+  "base_n_clusters": null,
+  "approx_n_clusters": null,
+  "n_neighbors": 15,
+  "min_samples": 5,
+  "n_epochs": 50,
+  "node_embedding_init": "label_prop",
+  "symmetrize_graph": true,
+  "return_duplicates": false,
+  "node_embedding_dim": null,
+  "neighbor_scale": 1.0,
+  "random_state": null,
+  "reproducible_flag": true,
+  "min_similarity_threshold": 0.2,
+  "max_layers": 10,
+  "n_label_prop_iter": 20,
+  "prediction_data": false,
+  "node_embedding_kwds": null
+ },
+ "configs": [
+  {
+   "name": "default"
+  },
+  {
+   "name": "adam-tanh-rep4-adam_alpha2-e200",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 4.0,
+   "adam_alpha": 2.0,
+   "n_epochs": 200
+  },
+  {
+   "name": "adam-tanh-rep4-adam_alpha2-e100",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 4.0,
+   "adam_alpha": 2.0,
+   "n_epochs": 100
+  },
+  {
+   "name": "adam-tanh-rep4-e200",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 4.0,
+   "n_epochs": 200
+  },
+  {
+   "name": "adam-tanh-rep2-adam_alpha2-e200",
+   "optimizer": "adam",
+   "gradient_cap": "tanh",
+   "repulsion_strength": 2.0,
+   "adam_alpha": 2.0,
+   "n_epochs": 200
+  }
+ ],
+ "skipped": [],
+ "runs": [
+  {
+   "dataset": "mnist",
+   "spec": "mnist",
+   "seed": 0,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "default",
+   "params": {},
+   "layout_time": 0.3402405008673668,
+   "cluster_time": 0.7936323340982199,
+   "n_layers": 7,
+   "layer_clusters": [
+    1681,
+    707,
+    173,
+    51,
+    19,
+    10,
+    5
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.8937810810553127,
+    "coverage": 0.9413428571428571,
+    "clusters": 10,
+    "ari_clustered": 0.9654498887459246,
+    "ami": 0.8935076009691518,
+    "ami_clustered": 0.9545457554099274
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.8937810810553127,
+    "coverage": 0.9413428571428571,
+    "clusters": 10,
+    "ari_clustered": 0.9654498887459246,
+    "ami": 0.8935076009691518,
+    "ami_clustered": 0.9545457554099274
+   },
+   "knn_preserved": 0.23224897959183674,
+   "silhouette": 0.4873649775981903
+  },
+  {
+   "dataset": "mnist",
+   "spec": "mnist",
+   "seed": 0,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 0.7112281657755375,
+   "cluster_time": 0.8628128338605165,
+   "n_layers": 7,
+   "layer_clusters": [
+    1680,
+    783,
+    256,
+    62,
+    29,
+    16,
+    3
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.4994499197952299,
+    "coverage": 0.7734857142857143,
+    "clusters": 16,
+    "ari_clustered": 0.8355310712503594,
+    "ami": 0.7310033077492832,
+    "ami_clustered": 0.8874097620590587
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.4994499197952299,
+    "coverage": 0.7734857142857143,
+    "clusters": 16,
+    "ari_clustered": 0.8355310712503594,
+    "ami": 0.7310033077492832,
+    "ami_clustered": 0.8874097620590587
+   },
+   "knn_preserved": 0.1993887755102041,
+   "silhouette": 0.5266939997673035
+  },
+  {
+   "dataset": "mnist",
+   "spec": "mnist",
+   "seed": 0,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 0.3451670426875353,
+   "cluster_time": 0.6864989995956421,
+   "n_layers": 6,
+   "layer_clusters": [
+    1744,
+    471,
+    174,
+    63,
+    29,
+    15
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.5882988136377156,
+    "coverage": 0.8055571428571429,
+    "clusters": 15,
+    "ari_clustered": 0.8692884189232047,
+    "ami": 0.7642837918067137,
+    "ami_clustered": 0.8998902536846103
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.5882988136377156,
+    "coverage": 0.8055571428571429,
+    "clusters": 15,
+    "ari_clustered": 0.8692884189232047,
+    "ami": 0.7642837918067137,
+    "ami_clustered": 0.8998902536846103
+   },
+   "knn_preserved": 0.1978561224489796,
+   "silhouette": 0.498454749584198
+  },
+  {
+   "dataset": "mnist",
+   "spec": "mnist",
+   "seed": 0,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "n_epochs": 200
+   },
+   "layout_time": 0.6738434173166752,
+   "cluster_time": 0.9365599155426025,
+   "n_layers": 5,
+   "layer_clusters": [
+    1795,
+    502,
+    169,
+    74,
+    22
+   ],
+   "closest_layer": 4,
+   "closest": {
+    "ari": 0.23295191396732678,
+    "coverage": 0.6689857142857143,
+    "clusters": 22,
+    "ari_clustered": 0.6908327553168503,
+    "ami": 0.615070163564321,
+    "ami_clustered": 0.8426764652942363
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.23295191396732678,
+    "coverage": 0.6689857142857143,
+    "clusters": 22,
+    "ari_clustered": 0.6908327553168503,
+    "ami": 0.615070163564321,
+    "ami_clustered": 0.8426764652942363
+   },
+   "knn_preserved": 0.20982755102040818,
+   "silhouette": 0.5402746796607971
+  },
+  {
+   "dataset": "mnist",
+   "spec": "mnist",
+   "seed": 0,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 0.6820592917501926,
+   "cluster_time": 0.7707743346691132,
+   "n_layers": 5,
+   "layer_clusters": [
+    1651,
+    322,
+    97,
+    36,
+    18
+   ],
+   "closest_layer": 4,
+   "closest": {
+    "ari": 0.27376991714181464,
+    "coverage": 0.6535857142857143,
+    "clusters": 18,
+    "ari_clustered": 0.784259715866974,
+    "ami": 0.6367000727741146,
+    "ami_clustered": 0.8747448370553474
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.27376991714181464,
+    "coverage": 0.6535857142857143,
+    "clusters": 18,
+    "ari_clustered": 0.784259715866974,
+    "ami": 0.6367000727741146,
+    "ami_clustered": 0.8747448370553474
+   },
+   "knn_preserved": 0.17627551020408164,
+   "silhouette": 0.6016249060630798
+  },
+  {
+   "dataset": "mnist",
+   "spec": "mnist",
+   "seed": 1,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "default",
+   "params": {},
+   "layout_time": 0.36756420880556107,
+   "cluster_time": 0.8273847084492445,
+   "n_layers": 7,
+   "layer_clusters": [
+    1654,
+    305,
+    112,
+    45,
+    22,
+    10,
+    5
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.8975049135589892,
+    "coverage": 0.9468428571428571,
+    "clusters": 10,
+    "ari_clustered": 0.9630324668556497,
+    "ami": 0.893821497364455,
+    "ami_clustered": 0.9524987190908337
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.8975049135589892,
+    "coverage": 0.9468428571428571,
+    "clusters": 10,
+    "ari_clustered": 0.9630324668556497,
+    "ami": 0.893821497364455,
+    "ami_clustered": 0.9524987190908337
+   },
+   "knn_preserved": 0.23378979591836735,
+   "silhouette": 0.501677930355072
+  },
+  {
+   "dataset": "mnist",
+   "spec": "mnist",
+   "seed": 1,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 0.6862890012562275,
+   "cluster_time": 0.9248604606837034,
+   "n_layers": 7,
+   "layer_clusters": [
+    1745,
+    452,
+    131,
+    38,
+    20,
+    12,
+    2
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.8477789525699057,
+    "coverage": 0.9352142857142857,
+    "clusters": 12,
+    "ari_clustered": 0.9182336005483546,
+    "ami": 0.8742986116725987,
+    "ami_clustered": 0.9213567403633273
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.8477789525699057,
+    "coverage": 0.9352142857142857,
+    "clusters": 12,
+    "ari_clustered": 0.9182336005483546,
+    "ami": 0.8742986116725987,
+    "ami_clustered": 0.9213567403633273
+   },
+   "knn_preserved": 0.2005908163265306,
+   "silhouette": 0.593532145023346
+  },
+  {
+   "dataset": "mnist",
+   "spec": "mnist",
+   "seed": 1,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 0.4014303758740425,
+   "cluster_time": 0.8446162901818752,
+   "n_layers": 7,
+   "layer_clusters": [
+    1767,
+    601,
+    169,
+    71,
+    36,
+    16,
+    5
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.5145919187733041,
+    "coverage": 0.7761714285714286,
+    "clusters": 16,
+    "ari_clustered": 0.8441299726815407,
+    "ami": 0.7370753209791371,
+    "ami_clustered": 0.8888177000165434
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.5145919187733041,
+    "coverage": 0.7761714285714286,
+    "clusters": 16,
+    "ari_clustered": 0.8441299726815407,
+    "ami": 0.7370753209791371,
+    "ami_clustered": 0.8888177000165434
+   },
+   "knn_preserved": 0.1988091836734694,
+   "silhouette": 0.5702768564224243
+  },
+  {
+   "dataset": "mnist",
+   "spec": "mnist",
+   "seed": 1,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "n_epochs": 200
+   },
+   "layout_time": 0.7150453347712755,
+   "cluster_time": 0.8277587089687586,
+   "n_layers": 6,
+   "layer_clusters": [
+    1790,
+    485,
+    136,
+    63,
+    30,
+    14
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.713971077152106,
+    "coverage": 0.8635428571428572,
+    "clusters": 14,
+    "ari_clustered": 0.8853837469477213,
+    "ami": 0.8085398819502255,
+    "ami_clustered": 0.9007349085321378
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.713971077152106,
+    "coverage": 0.8635428571428572,
+    "clusters": 14,
+    "ari_clustered": 0.8853837469477213,
+    "ami": 0.8085398819502255,
+    "ami_clustered": 0.9007349085321378
+   },
+   "knn_preserved": 0.2125877551020408,
+   "silhouette": 0.49649178981781006
+  },
+  {
+   "dataset": "mnist",
+   "spec": "mnist",
+   "seed": 1,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 0.6989977918565273,
+   "cluster_time": 1.0416288319975138,
+   "n_layers": 7,
+   "layer_clusters": [
+    1661,
+    495,
+    155,
+    48,
+    21,
+    11,
+    5
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.9001425879752574,
+    "coverage": 0.9569,
+    "clusters": 11,
+    "ari_clustered": 0.9379685653447002,
+    "ami": 0.9006897596826569,
+    "ami_clustered": 0.9287839037065003
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.9001425879752574,
+    "coverage": 0.9569,
+    "clusters": 11,
+    "ari_clustered": 0.9379685653447002,
+    "ami": 0.9006897596826569,
+    "ami_clustered": 0.9287839037065003
+   },
+   "knn_preserved": 0.17636632653061224,
+   "silhouette": 0.6017715930938721
+  },
+  {
+   "dataset": "mnist",
+   "spec": "mnist",
+   "seed": 2,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "default",
+   "params": {},
+   "layout_time": 0.3690524995326996,
+   "cluster_time": 0.7898411247879267,
+   "n_layers": 7,
+   "layer_clusters": [
+    1641,
+    245,
+    102,
+    40,
+    22,
+    10,
+    3
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.9034012180277766,
+    "coverage": 0.9525857142857143,
+    "clusters": 10,
+    "ari_clustered": 0.9605873124903619,
+    "ami": 0.8973771479381163,
+    "ami_clustered": 0.9502968816940622
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.9034012180277766,
+    "coverage": 0.9525857142857143,
+    "clusters": 10,
+    "ari_clustered": 0.9605873124903619,
+    "ami": 0.8973771479381163,
+    "ami_clustered": 0.9502968816940622
+   },
+   "knn_preserved": 0.23709285714285713,
+   "silhouette": 0.4914787709712982
+  },
+  {
+   "dataset": "mnist",
+   "spec": "mnist",
+   "seed": 2,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 0.6933466251939535,
+   "cluster_time": 0.9066254999488592,
+   "n_layers": 8,
+   "layer_clusters": [
+    1735,
+    701,
+    237,
+    81,
+    37,
+    18,
+    11,
+    4
+   ],
+   "closest_layer": 6,
+   "closest": {
+    "ari": 0.8908727382668936,
+    "coverage": 0.9609285714285715,
+    "clusters": 11,
+    "ari_clustered": 0.929564412457676,
+    "ami": 0.8991628153119942,
+    "ami_clustered": 0.9270564294237501
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.8908727382668936,
+    "coverage": 0.9609285714285715,
+    "clusters": 11,
+    "ari_clustered": 0.929564412457676,
+    "ami": 0.8991628153119942,
+    "ami_clustered": 0.9270564294237501
+   },
+   "knn_preserved": 0.20316530612244899,
+   "silhouette": 0.5834683179855347
+  },
+  {
+   "dataset": "mnist",
+   "spec": "mnist",
+   "seed": 2,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 0.3461936227977276,
+   "cluster_time": 0.8971125837415457,
+   "n_layers": 8,
+   "layer_clusters": [
+    1717,
+    651,
+    251,
+    87,
+    35,
+    18,
+    5,
+    2
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.345702419791179,
+    "coverage": 0.7212571428571428,
+    "clusters": 18,
+    "ari_clustered": 0.7648878930012659,
+    "ami": 0.6703273088203406,
+    "ami_clustered": 0.8704690422028731
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.3779003886664471,
+    "coverage": 0.9982285714285715,
+    "clusters": 5,
+    "ari_clustered": 0.37828910442246644,
+    "ami": 0.6922006506537306,
+    "ami_clustered": 0.6952099224603976
+   },
+   "knn_preserved": 0.20207244897959184,
+   "silhouette": 0.5154833793640137
+  },
+  {
+   "dataset": "mnist",
+   "spec": "mnist",
+   "seed": 2,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "n_epochs": 200
+   },
+   "layout_time": 0.6889932490885258,
+   "cluster_time": 0.7602561693638563,
+   "n_layers": 6,
+   "layer_clusters": [
+    1776,
+    548,
+    175,
+    77,
+    32,
+    17
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.4205543153508405,
+    "coverage": 0.7388285714285714,
+    "clusters": 17,
+    "ari_clustered": 0.8130534475816404,
+    "ami": 0.7016057693342149,
+    "ami_clustered": 0.8808243203860864
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.4205543153508405,
+    "coverage": 0.7388285714285714,
+    "clusters": 17,
+    "ari_clustered": 0.8130534475816404,
+    "ami": 0.7016057693342149,
+    "ami_clustered": 0.8808243203860864
+   },
+   "knn_preserved": 0.2163642857142857,
+   "silhouette": 0.5546427965164185
+  },
+  {
+   "dataset": "mnist",
+   "spec": "mnist",
+   "seed": 2,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 0.696455791592598,
+   "cluster_time": 0.6644874606281519,
+   "n_layers": 7,
+   "layer_clusters": [
+    1709,
+    754,
+    304,
+    78,
+    33,
+    15,
+    3
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.6000284334975363,
+    "coverage": 0.8051285714285714,
+    "clusters": 15,
+    "ari_clustered": 0.8738023365113822,
+    "ami": 0.7731434363031128,
+    "ami_clustered": 0.9038795016431007
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.6000284334975363,
+    "coverage": 0.8051285714285714,
+    "clusters": 15,
+    "ari_clustered": 0.8738023365113822,
+    "ami": 0.7731434363031128,
+    "ami_clustered": 0.9038795016431007
+   },
+   "knn_preserved": 0.17746326530612244,
+   "silhouette": 0.6147393584251404
+  },
+  {
+   "dataset": "fashion",
+   "spec": "fashion",
+   "seed": 0,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "default",
+   "params": {},
+   "layout_time": 0.3666429165750742,
+   "cluster_time": 0.8069736659526825,
+   "n_layers": 7,
+   "layer_clusters": [
+    1687,
+    365,
+    110,
+    54,
+    26,
+    11,
+    4
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.32687833415735307,
+    "coverage": 0.76,
+    "clusters": 11,
+    "ari_clustered": 0.5611944652695303,
+    "ami": 0.5462509107725471,
+    "ami_clustered": 0.6945197951680074
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.32687833415735307,
+    "coverage": 0.76,
+    "clusters": 11,
+    "ari_clustered": 0.5611944652695303,
+    "ami": 0.5462509107725471,
+    "ami_clustered": 0.6945197951680074
+   },
+   "knn_preserved": 0.20032857142857144,
+   "silhouette": 0.41134825348854065
+  },
+  {
+   "dataset": "fashion",
+   "spec": "fashion",
+   "seed": 0,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 0.9358679186552763,
+   "cluster_time": 0.7964222077280283,
+   "n_layers": 6,
+   "layer_clusters": [
+    1708,
+    432,
+    170,
+    84,
+    37,
+    17
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.30634104119292727,
+    "coverage": 0.8386428571428571,
+    "clusters": 17,
+    "ari_clustered": 0.43662662659876156,
+    "ami": 0.5424730386444625,
+    "ami_clustered": 0.6403201062741852
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.30634104119292727,
+    "coverage": 0.8386428571428571,
+    "clusters": 17,
+    "ari_clustered": 0.43662662659876156,
+    "ami": 0.5424730386444625,
+    "ami_clustered": 0.6403201062741852
+   },
+   "knn_preserved": 0.17560510204081634,
+   "silhouette": 0.45764824748039246
+  },
+  {
+   "dataset": "fashion",
+   "spec": "fashion",
+   "seed": 0,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 0.30754574947059155,
+   "cluster_time": 0.7604272477328777,
+   "n_layers": 6,
+   "layer_clusters": [
+    1667,
+    408,
+    173,
+    76,
+    35,
+    11
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.40785421275521366,
+    "coverage": 0.8664,
+    "clusters": 11,
+    "ari_clustered": 0.505948557809169,
+    "ami": 0.573080570006215,
+    "ami_clustered": 0.656116117866595
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.40785421275521366,
+    "coverage": 0.8664,
+    "clusters": 11,
+    "ari_clustered": 0.505948557809169,
+    "ami": 0.573080570006215,
+    "ami_clustered": 0.656116117866595
+   },
+   "knn_preserved": 0.17512244897959184,
+   "silhouette": 0.38901659846305847
+  },
+  {
+   "dataset": "fashion",
+   "spec": "fashion",
+   "seed": 0,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "n_epochs": 200
+   },
+   "layout_time": 0.6248848754912615,
+   "cluster_time": 0.7548133339732885,
+   "n_layers": 6,
+   "layer_clusters": [
+    1799,
+    498,
+    197,
+    92,
+    38,
+    11
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.4076675178345993,
+    "coverage": 0.9057285714285714,
+    "clusters": 11,
+    "ari_clustered": 0.4723890363415847,
+    "ami": 0.5722223270446821,
+    "ami_clustered": 0.6378736205640868
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.4076675178345993,
+    "coverage": 0.9057285714285714,
+    "clusters": 11,
+    "ari_clustered": 0.4723890363415847,
+    "ami": 0.5722223270446821,
+    "ami_clustered": 0.6378736205640868
+   },
+   "knn_preserved": 0.18738469387755102,
+   "silhouette": 0.407207727432251
+  },
+  {
+   "dataset": "fashion",
+   "spec": "fashion",
+   "seed": 0,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 0.6366227529942989,
+   "cluster_time": 0.7412884999066591,
+   "n_layers": 6,
+   "layer_clusters": [
+    1788,
+    474,
+    199,
+    98,
+    43,
+    11
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.4319998707961719,
+    "coverage": 0.8782714285714286,
+    "clusters": 11,
+    "ari_clustered": 0.5209986755614258,
+    "ami": 0.5940738298850478,
+    "ami_clustered": 0.6697212479898231
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.4319998707961719,
+    "coverage": 0.8782714285714286,
+    "clusters": 11,
+    "ari_clustered": 0.5209986755614258,
+    "ami": 0.5940738298850478,
+    "ami_clustered": 0.6697212479898231
+   },
+   "knn_preserved": 0.1588234693877551,
+   "silhouette": 0.5499449968338013
+  },
+  {
+   "dataset": "fashion",
+   "spec": "fashion",
+   "seed": 1,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "default",
+   "params": {},
+   "layout_time": 0.3231836259365082,
+   "cluster_time": 0.7444097530096769,
+   "n_layers": 7,
+   "layer_clusters": [
+    1659,
+    765,
+    214,
+    92,
+    45,
+    21,
+    10
+   ],
+   "closest_layer": 6,
+   "closest": {
+    "ari": 0.3504551792884289,
+    "coverage": 0.7785,
+    "clusters": 10,
+    "ari_clustered": 0.5552235364145982,
+    "ami": 0.5515420688022437,
+    "ami_clustered": 0.6897611318749358
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.3504551792884289,
+    "coverage": 0.7785,
+    "clusters": 10,
+    "ari_clustered": 0.5552235364145982,
+    "ami": 0.5515420688022437,
+    "ami_clustered": 0.6897611318749358
+   },
+   "knn_preserved": 0.19903367346938775,
+   "silhouette": 0.4092910587787628
+  },
+  {
+   "dataset": "fashion",
+   "spec": "fashion",
+   "seed": 1,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 0.6448983754962683,
+   "cluster_time": 0.7619847077876329,
+   "n_layers": 6,
+   "layer_clusters": [
+    1675,
+    349,
+    163,
+    79,
+    37,
+    10
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.4012998021926415,
+    "coverage": 0.8620142857142857,
+    "clusters": 10,
+    "ari_clustered": 0.49816632937538025,
+    "ami": 0.5758127753789233,
+    "ami_clustered": 0.6591538710973178
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.4012998021926415,
+    "coverage": 0.8620142857142857,
+    "clusters": 10,
+    "ari_clustered": 0.49816632937538025,
+    "ami": 0.5758127753789233,
+    "ami_clustered": 0.6591538710973178
+   },
+   "knn_preserved": 0.17683877551020408,
+   "silhouette": 0.44537538290023804
+  },
+  {
+   "dataset": "fashion",
+   "spec": "fashion",
+   "seed": 1,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 0.30821595899760723,
+   "cluster_time": 0.7856256254017353,
+   "n_layers": 6,
+   "layer_clusters": [
+    1675,
+    528,
+    168,
+    79,
+    36,
+    10
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.419766437693439,
+    "coverage": 0.8624,
+    "clusters": 10,
+    "ari_clustered": 0.5223123901537609,
+    "ami": 0.5874146039035766,
+    "ami_clustered": 0.6762490129580709
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.419766437693439,
+    "coverage": 0.8624,
+    "clusters": 10,
+    "ari_clustered": 0.5223123901537609,
+    "ami": 0.5874146039035766,
+    "ami_clustered": 0.6762490129580709
+   },
+   "knn_preserved": 0.1754061224489796,
+   "silhouette": 0.4378761649131775
+  },
+  {
+   "dataset": "fashion",
+   "spec": "fashion",
+   "seed": 1,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "n_epochs": 200
+   },
+   "layout_time": 0.7321255002170801,
+   "cluster_time": 0.8062617089599371,
+   "n_layers": 7,
+   "layer_clusters": [
+    1854,
+    470,
+    187,
+    90,
+    44,
+    19,
+    8
+   ],
+   "closest_layer": 6,
+   "closest": {
+    "ari": 0.40523144304034836,
+    "coverage": 0.8505142857142857,
+    "clusters": 8,
+    "ari_clustered": 0.49889561345503647,
+    "ami": 0.5757872845832313,
+    "ami_clustered": 0.6626546358120147
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.40523144304034836,
+    "coverage": 0.8505142857142857,
+    "clusters": 8,
+    "ari_clustered": 0.49889561345503647,
+    "ami": 0.5757872845832313,
+    "ami_clustered": 0.6626546358120147
+   },
+   "knn_preserved": 0.18834795918367347,
+   "silhouette": 0.45763641595840454
+  },
+  {
+   "dataset": "fashion",
+   "spec": "fashion",
+   "seed": 1,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 1.1487190835177898,
+   "cluster_time": 1.2607401683926582,
+   "n_layers": 5,
+   "layer_clusters": [
+    1796,
+    258,
+    108,
+    43,
+    10
+   ],
+   "closest_layer": 4,
+   "closest": {
+    "ari": 0.41841201910862136,
+    "coverage": 0.8843714285714286,
+    "clusters": 10,
+    "ari_clustered": 0.49468678552214884,
+    "ami": 0.5808901099156599,
+    "ami_clustered": 0.6528170579452169
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.41841201910862136,
+    "coverage": 0.8843714285714286,
+    "clusters": 10,
+    "ari_clustered": 0.49468678552214884,
+    "ami": 0.5808901099156599,
+    "ami_clustered": 0.6528170579452169
+   },
+   "knn_preserved": 0.15764081632653063,
+   "silhouette": 0.5056561827659607
+  },
+  {
+   "dataset": "fashion",
+   "spec": "fashion",
+   "seed": 2,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "default",
+   "params": {},
+   "layout_time": 0.33336308412253857,
+   "cluster_time": 0.7957079149782658,
+   "n_layers": 6,
+   "layer_clusters": [
+    1630,
+    435,
+    177,
+    79,
+    32,
+    7
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.39062531533484707,
+    "coverage": 0.8013428571428571,
+    "clusters": 7,
+    "ari_clustered": 0.4773923931397025,
+    "ami": 0.5999065436557413,
+    "ami_clustered": 0.6904550156314584
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.39062531533484707,
+    "coverage": 0.8013428571428571,
+    "clusters": 7,
+    "ari_clustered": 0.4773923931397025,
+    "ami": 0.5999065436557413,
+    "ami_clustered": 0.6904550156314584
+   },
+   "knn_preserved": 0.1976,
+   "silhouette": 0.3764646351337433
+  },
+  {
+   "dataset": "fashion",
+   "spec": "fashion",
+   "seed": 2,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 0.6211508754640818,
+   "cluster_time": 0.7505302894860506,
+   "n_layers": 6,
+   "layer_clusters": [
+    1758,
+    376,
+    161,
+    76,
+    38,
+    16
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.33484831088515926,
+    "coverage": 0.8736142857142857,
+    "clusters": 16,
+    "ari_clustered": 0.4296857429299551,
+    "ami": 0.5525357886938911,
+    "ami_clustered": 0.6323857037990076
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.33484831088515926,
+    "coverage": 0.8736142857142857,
+    "clusters": 16,
+    "ari_clustered": 0.4296857429299551,
+    "ami": 0.5525357886938911,
+    "ami_clustered": 0.6323857037990076
+   },
+   "knn_preserved": 0.1736734693877551,
+   "silhouette": 0.4492262601852417
+  },
+  {
+   "dataset": "fashion",
+   "spec": "fashion",
+   "seed": 2,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 0.30706924945116043,
+   "cluster_time": 0.7750930394977331,
+   "n_layers": 6,
+   "layer_clusters": [
+    1725,
+    350,
+    135,
+    63,
+    31,
+    11
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.43211279021885546,
+    "coverage": 0.8840714285714286,
+    "clusters": 11,
+    "ari_clustered": 0.5151378676571923,
+    "ami": 0.5906740905260806,
+    "ami_clustered": 0.6641959567704242
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.43211279021885546,
+    "coverage": 0.8840714285714286,
+    "clusters": 11,
+    "ari_clustered": 0.5151378676571923,
+    "ami": 0.5906740905260806,
+    "ami_clustered": 0.6641959567704242
+   },
+   "knn_preserved": 0.17080510204081634,
+   "silhouette": 0.4616072177886963
+  },
+  {
+   "dataset": "fashion",
+   "spec": "fashion",
+   "seed": 2,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "n_epochs": 200
+   },
+   "layout_time": 0.6165423337370157,
+   "cluster_time": 0.7509164158254862,
+   "n_layers": 6,
+   "layer_clusters": [
+    1817,
+    231,
+    110,
+    40,
+    19,
+    9
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.41156970503458296,
+    "coverage": 0.8924857142857143,
+    "clusters": 9,
+    "ari_clustered": 0.4793880705890126,
+    "ami": 0.572412460823281,
+    "ami_clustered": 0.6436053121491013
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.41156970503458296,
+    "coverage": 0.8924857142857143,
+    "clusters": 9,
+    "ari_clustered": 0.4793880705890126,
+    "ami": 0.572412460823281,
+    "ami_clustered": 0.6436053121491013
+   },
+   "knn_preserved": 0.18648163265306122,
+   "silhouette": 0.4137115180492401
+  },
+  {
+   "dataset": "fashion",
+   "spec": "fashion",
+   "seed": 2,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 0.6302848346531391,
+   "cluster_time": 0.5990220829844475,
+   "n_layers": 6,
+   "layer_clusters": [
+    1821,
+    646,
+    230,
+    93,
+    39,
+    11
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.4244765743960106,
+    "coverage": 0.8823714285714286,
+    "clusters": 11,
+    "ari_clustered": 0.510671998154436,
+    "ami": 0.5874765241214971,
+    "ami_clustered": 0.6634111628680228
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.4244765743960106,
+    "coverage": 0.8823714285714286,
+    "clusters": 11,
+    "ari_clustered": 0.510671998154436,
+    "ami": 0.5874765241214971,
+    "ami_clustered": 0.6634111628680228
+   },
+   "knn_preserved": 0.1539734693877551,
+   "silhouette": 0.5377142429351807
+  },
+  {
+   "dataset": "mnist-int8",
+   "spec": "mnist-int8",
+   "seed": 0,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "default",
+   "params": {},
+   "layout_time": 0.331426165997982,
+   "cluster_time": 0.6556865405291319,
+   "n_layers": 7,
+   "layer_clusters": [
+    1625,
+    275,
+    100,
+    43,
+    20,
+    10,
+    2
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.912124401308025,
+    "coverage": 0.9579285714285715,
+    "clusters": 10,
+    "ari_clustered": 0.9622808650182123,
+    "ami": 0.9027289616859131,
+    "ami_clustered": 0.9507126344247656
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.912124401308025,
+    "coverage": 0.9579285714285715,
+    "clusters": 10,
+    "ari_clustered": 0.9622808650182123,
+    "ami": 0.9027289616859131,
+    "ami_clustered": 0.9507126344247656
+   },
+   "knn_preserved": 0.23552755102040818,
+   "silhouette": 0.48168104887008667
+  },
+  {
+   "dataset": "mnist-int8",
+   "spec": "mnist-int8",
+   "seed": 0,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 0.6170230824500322,
+   "cluster_time": 0.673523960635066,
+   "n_layers": 6,
+   "layer_clusters": [
+    1773,
+    388,
+    157,
+    72,
+    29,
+    15
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.6416623318971164,
+    "coverage": 0.8359428571428571,
+    "clusters": 15,
+    "ari_clustered": 0.8633139015488133,
+    "ami": 0.7856670273794158,
+    "ami_clustered": 0.8955787423478346
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.6416623318971164,
+    "coverage": 0.8359428571428571,
+    "clusters": 15,
+    "ari_clustered": 0.8633139015488133,
+    "ami": 0.7856670273794158,
+    "ami_clustered": 0.8955787423478346
+   },
+   "knn_preserved": 0.20357244897959184,
+   "silhouette": 0.5799281001091003
+  },
+  {
+   "dataset": "mnist-int8",
+   "spec": "mnist-int8",
+   "seed": 0,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 0.3138899989426136,
+   "cluster_time": 0.6683077923953533,
+   "n_layers": 7,
+   "layer_clusters": [
+    1740,
+    711,
+    234,
+    89,
+    37,
+    17,
+    3
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.435351952639272,
+    "coverage": 0.7445428571428572,
+    "clusters": 17,
+    "ari_clustered": 0.8125000019330832,
+    "ami": 0.7050263799285181,
+    "ami_clustered": 0.8803813370561903
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.4654432476324993,
+    "coverage": 0.7993857142857143,
+    "clusters": 3,
+    "ari_clustered": 0.4175796310707242,
+    "ami": 0.6949217471142045,
+    "ami_clustered": 0.6378083858381105
+   },
+   "knn_preserved": 0.20002448979591836,
+   "silhouette": 0.532275378704071
+  },
+  {
+   "dataset": "mnist-int8",
+   "spec": "mnist-int8",
+   "seed": 0,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "n_epochs": 200
+   },
+   "layout_time": 0.6876958310604095,
+   "cluster_time": 0.7983697075396776,
+   "n_layers": 6,
+   "layer_clusters": [
+    1805,
+    582,
+    195,
+    76,
+    33,
+    18
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.3532203837543111,
+    "coverage": 0.7180428571428571,
+    "clusters": 18,
+    "ari_clustered": 0.7744327753760164,
+    "ami": 0.6709494002508385,
+    "ami_clustered": 0.8705723157630966
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.3532203837543111,
+    "coverage": 0.7180428571428571,
+    "clusters": 18,
+    "ari_clustered": 0.7744327753760164,
+    "ami": 0.6709494002508385,
+    "ami_clustered": 0.8705723157630966
+   },
+   "knn_preserved": 0.21416224489795918,
+   "silhouette": 0.5469160079956055
+  },
+  {
+   "dataset": "mnist-int8",
+   "spec": "mnist-int8",
+   "seed": 0,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 0.7098949588835239,
+   "cluster_time": 1.2947605848312378,
+   "n_layers": 6,
+   "layer_clusters": [
+    1684,
+    422,
+    176,
+    46,
+    22,
+    3
+   ],
+   "closest_layer": 4,
+   "closest": {
+    "ari": 0.1959451713776485,
+    "coverage": 0.6153285714285714,
+    "clusters": 22,
+    "ari_clustered": 0.7137272232165794,
+    "ami": 0.5918300623883438,
+    "ami_clustered": 0.8501591351639249
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.43517504915234223,
+    "coverage": 0.7012,
+    "clusters": 3,
+    "ari_clustered": 0.4144486870437425,
+    "ami": 0.6802058836190926,
+    "ami_clustered": 0.6381247959863304
+   },
+   "knn_preserved": 0.17723571428571427,
+   "silhouette": 0.5908693075180054
+  },
+  {
+   "dataset": "mnist-int8",
+   "spec": "mnist-int8",
+   "seed": 1,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "default",
+   "params": {},
+   "layout_time": 0.8559935409575701,
+   "cluster_time": 1.3145725391805172,
+   "n_layers": 7,
+   "layer_clusters": [
+    1646,
+    240,
+    95,
+    43,
+    24,
+    10,
+    5
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.8952736200977894,
+    "coverage": 0.9431285714285714,
+    "clusters": 10,
+    "ari_clustered": 0.9653789595895629,
+    "ami": 0.8942901553490007,
+    "ami_clustered": 0.95431232599267
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.8952736200977894,
+    "coverage": 0.9431285714285714,
+    "clusters": 10,
+    "ari_clustered": 0.9653789595895629,
+    "ami": 0.8942901553490007,
+    "ami_clustered": 0.95431232599267
+   },
+   "knn_preserved": 0.23205714285714285,
+   "silhouette": 0.5121908187866211
+  },
+  {
+   "dataset": "mnist-int8",
+   "spec": "mnist-int8",
+   "seed": 1,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 1.226534416899085,
+   "cluster_time": 1.4479606673121452,
+   "n_layers": 7,
+   "layer_clusters": [
+    1760,
+    508,
+    152,
+    72,
+    33,
+    19,
+    3
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.27701806313120103,
+    "coverage": 0.6910428571428572,
+    "clusters": 19,
+    "ari_clustered": 0.7266621408280344,
+    "ami": 0.6375585993246451,
+    "ami_clustered": 0.8592634609467973
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.2966041314369261,
+    "coverage": 0.9997285714285714,
+    "clusters": 3,
+    "ari_clustered": 0.29664293623803967,
+    "ami": 0.5693512720683738,
+    "ami_clustered": 0.5698010955486885
+   },
+   "knn_preserved": 0.1986857142857143,
+   "silhouette": 0.5025279521942139
+  },
+  {
+   "dataset": "mnist-int8",
+   "spec": "mnist-int8",
+   "seed": 1,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 0.3568484578281641,
+   "cluster_time": 2.2023359574377537,
+   "n_layers": 6,
+   "layer_clusters": [
+    1748,
+    415,
+    146,
+    44,
+    20,
+    3
+   ],
+   "closest_layer": 4,
+   "closest": {
+    "ari": 0.23585795968348064,
+    "coverage": 0.6654285714285715,
+    "clusters": 20,
+    "ari_clustered": 0.704144628712586,
+    "ami": 0.6184421412257555,
+    "ami_clustered": 0.8527534325655498
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.4038609172677001,
+    "coverage": 0.8992571428571429,
+    "clusters": 3,
+    "ari_clustered": 0.3603584992235948,
+    "ami": 0.6694411669100592,
+    "ami_clustered": 0.6094820275570971
+   },
+   "knn_preserved": 0.1961877551020408,
+   "silhouette": 0.543259859085083
+  },
+  {
+   "dataset": "mnist-int8",
+   "spec": "mnist-int8",
+   "seed": 1,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "n_epochs": 200
+   },
+   "layout_time": 1.313880167901516,
+   "cluster_time": 1.2195851653814316,
+   "n_layers": 6,
+   "layer_clusters": [
+    1769,
+    379,
+    134,
+    45,
+    22,
+    12
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.8395829234092718,
+    "coverage": 0.9347714285714286,
+    "clusters": 12,
+    "ari_clustered": 0.9122219470836315,
+    "ami": 0.8697663596215885,
+    "ami_clustered": 0.9191271868064196
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.8395829234092718,
+    "coverage": 0.9347714285714286,
+    "clusters": 12,
+    "ari_clustered": 0.9122219470836315,
+    "ami": 0.8697663596215885,
+    "ami_clustered": 0.9191271868064196
+   },
+   "knn_preserved": 0.21037142857142857,
+   "silhouette": 0.5499694347381592
+  },
+  {
+   "dataset": "mnist-int8",
+   "spec": "mnist-int8",
+   "seed": 1,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 0.6582548730075359,
+   "cluster_time": 1.4335275385528803,
+   "n_layers": 8,
+   "layer_clusters": [
+    1732,
+    560,
+    229,
+    81,
+    37,
+    18,
+    11,
+    3
+   ],
+   "closest_layer": 6,
+   "closest": {
+    "ari": 0.9040675766359392,
+    "coverage": 0.9597857142857142,
+    "clusters": 11,
+    "ari_clustered": 0.9345985384377554,
+    "ami": 0.9024204532258454,
+    "ami_clustered": 0.9242123462672165
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.9040675766359392,
+    "coverage": 0.9597857142857142,
+    "clusters": 11,
+    "ari_clustered": 0.9345985384377554,
+    "ami": 0.9024204532258454,
+    "ami_clustered": 0.9242123462672165
+   },
+   "knn_preserved": 0.1752857142857143,
+   "silhouette": 0.6360229253768921
+  },
+  {
+   "dataset": "mnist-int8",
+   "spec": "mnist-int8",
+   "seed": 2,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "default",
+   "params": {},
+   "layout_time": 0.6405489984899759,
+   "cluster_time": 1.2946589589118958,
+   "n_layers": 8,
+   "layer_clusters": [
+    1678,
+    567,
+    216,
+    105,
+    39,
+    22,
+    10,
+    5
+   ],
+   "closest_layer": 6,
+   "closest": {
+    "ari": 0.909741409186245,
+    "coverage": 0.9540714285714286,
+    "clusters": 10,
+    "ari_clustered": 0.9645782385445872,
+    "ami": 0.9025328019285898,
+    "ami_clustered": 0.9533286857156824
+   },
+   "best_layer": 6,
+   "best": {
+    "ari": 0.909741409186245,
+    "coverage": 0.9540714285714286,
+    "clusters": 10,
+    "ari_clustered": 0.9645782385445872,
+    "ami": 0.9025328019285898,
+    "ami_clustered": 0.9533286857156824
+   },
+   "knn_preserved": 0.2367408163265306,
+   "silhouette": 0.4917585551738739
+  },
+  {
+   "dataset": "mnist-int8",
+   "spec": "mnist-int8",
+   "seed": 2,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 0.8083418309688568,
+   "cluster_time": 1.4972364157438278,
+   "n_layers": 6,
+   "layer_clusters": [
+    1720,
+    349,
+    92,
+    41,
+    20,
+    4
+   ],
+   "closest_layer": 4,
+   "closest": {
+    "ari": 0.33798175129538355,
+    "coverage": 0.7054714285714285,
+    "clusters": 20,
+    "ari_clustered": 0.7686932362112543,
+    "ami": 0.6591465696660775,
+    "ami_clustered": 0.8592404570372549
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.46893411640975224,
+    "coverage": 0.8999428571428572,
+    "clusters": 4,
+    "ari_clustered": 0.42900324219869757,
+    "ami": 0.726328446980108,
+    "ami_clustered": 0.683708541700018
+   },
+   "knn_preserved": 0.20496326530612244,
+   "silhouette": 0.5627045631408691
+  },
+  {
+   "dataset": "mnist-int8",
+   "spec": "mnist-int8",
+   "seed": 2,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-adam_alpha2-e100",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 100
+   },
+   "layout_time": 0.5244365409016609,
+   "cluster_time": 1.3730224147439003,
+   "n_layers": 6,
+   "layer_clusters": [
+    1720,
+    538,
+    181,
+    75,
+    29,
+    15
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.5964808636666736,
+    "coverage": 0.8077142857142857,
+    "clusters": 15,
+    "ari_clustered": 0.867737215975405,
+    "ami": 0.7685816142329424,
+    "ami_clustered": 0.898829381709646
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.5964808636666736,
+    "coverage": 0.8077142857142857,
+    "clusters": 15,
+    "ari_clustered": 0.867737215975405,
+    "ami": 0.7685816142329424,
+    "ami_clustered": 0.898829381709646
+   },
+   "knn_preserved": 0.2028887755102041,
+   "silhouette": 0.5700427889823914
+  },
+  {
+   "dataset": "mnist-int8",
+   "spec": "mnist-int8",
+   "seed": 2,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep4-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "n_epochs": 200
+   },
+   "layout_time": 1.3686572518199682,
+   "cluster_time": 1.733356500044465,
+   "n_layers": 6,
+   "layer_clusters": [
+    1805,
+    342,
+    83,
+    25,
+    15,
+    3
+   ],
+   "closest_layer": 4,
+   "closest": {
+    "ari": 0.6142042448996536,
+    "coverage": 0.8227428571428571,
+    "clusters": 15,
+    "ari_clustered": 0.8608387451544586,
+    "ami": 0.7749291571253112,
+    "ami_clustered": 0.8952018144037458
+   },
+   "best_layer": 4,
+   "best": {
+    "ari": 0.6142042448996536,
+    "coverage": 0.8227428571428571,
+    "clusters": 15,
+    "ari_clustered": 0.8608387451544586,
+    "ami": 0.7749291571253112,
+    "ami_clustered": 0.8952018144037458
+   },
+   "knn_preserved": 0.21750816326530611,
+   "silhouette": 0.5467842221260071
+  },
+  {
+   "dataset": "mnist-int8",
+   "spec": "mnist-int8",
+   "seed": 2,
+   "n": 70000,
+   "n_classes": 10,
+   "order": "shuffled",
+   "config": "adam-tanh-rep2-adam_alpha2-e200",
+   "params": {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 2.0,
+    "adam_alpha": 2.0,
+    "n_epochs": 200
+   },
+   "layout_time": 0.9191541243344545,
+   "cluster_time": 1.3041519168764353,
+   "n_layers": 7,
+   "layer_clusters": [
+    1664,
+    333,
+    121,
+    43,
+    17,
+    10,
+    3
+   ],
+   "closest_layer": 5,
+   "closest": {
+    "ari": 0.939648604687518,
+    "coverage": 0.9910571428571429,
+    "clusters": 10,
+    "ari_clustered": 0.9491900969778702,
+    "ami": 0.9235052244498768,
+    "ami_clustered": 0.9363949271300347
+   },
+   "best_layer": 5,
+   "best": {
+    "ari": 0.939648604687518,
+    "coverage": 0.9910571428571429,
+    "clusters": 10,
+    "ari_clustered": 0.9491900969778702,
+    "ami": 0.9235052244498768,
+    "ami_clustered": 0.9363949271300347
+   },
+   "knn_preserved": 0.1820173469387755,
+   "silhouette": 0.6308755874633789
+  }
+ ],
+ "seed_agreement": [
+  {
+   "dataset": "mnist",
+   "config": "default",
+   "ari": [
+    0.9370334744595793,
+    0.9395460639320193,
+    0.9370334744595793,
+    0.9527120882276703,
+    0.9395460639320193,
+    0.9527120882276703
+   ]
+  },
+  {
+   "dataset": "mnist",
+   "config": "adam-tanh-rep4-adam_alpha2-e200",
+   "ari": [
+    0.37416462099215,
+    0.4829760160284074,
+    0.5562526002180624,
+    0.9151526222493579,
+    0.5379799010133587,
+    0.9151526222493579
+   ]
+  },
+  {
+   "dataset": "mnist",
+   "config": "adam-tanh-rep4-adam_alpha2-e100",
+   "ari": [
+    0.5061929823112161,
+    0.4262079296063532,
+    0.5061929823112161,
+    0.483852243250511,
+    0.4262079296063532,
+    0.483852243250511
+   ]
+  },
+  {
+   "dataset": "mnist",
+   "config": "adam-tanh-rep4-e200",
+   "ari": [
+    0.3540099544522927,
+    0.45680644345167315,
+    0.31125616661165356,
+    0.4025128247276982,
+    0.45680644345167315,
+    0.4025128247276982
+   ]
+  },
+  {
+   "dataset": "mnist",
+   "config": "adam-tanh-rep2-adam_alpha2-e200",
+   "ari": [
+    0.44115107698234485,
+    0.3962118581871645,
+    0.2866154114840001,
+    0.6353210983100555,
+    0.3962118581871645,
+    0.6353210983100555
+   ]
+  },
+  {
+   "dataset": "fashion",
+   "config": "default",
+   "ari": [
+    0.666647740457457,
+    0.46147195726924484,
+    0.666647740457457,
+    0.5107563696608485,
+    0.46147195726924484,
+    0.5107563696608485
+   ]
+  },
+  {
+   "dataset": "fashion",
+   "config": "adam-tanh-rep4-adam_alpha2-e200",
+   "ari": [
+    0.5691911345365585,
+    0.7415681660695544,
+    0.5691911345365585,
+    0.6350972811057676,
+    0.7415681660695544,
+    0.6350972811057676
+   ]
+  },
+  {
+   "dataset": "fashion",
+   "config": "adam-tanh-rep4-adam_alpha2-e100",
+   "ari": [
+    0.7232860523425338,
+    0.7516269972484876,
+    0.7232860523425338,
+    0.8012230559133741,
+    0.7516269972484876,
+    0.8012230559133741
+   ]
+  },
+  {
+   "dataset": "fashion",
+   "config": "adam-tanh-rep4-e200",
+   "ari": [
+    0.7411285199442066,
+    0.7630916703716817,
+    0.7411285199442066,
+    0.8424926104704213,
+    0.7630916703716817,
+    0.8424926104704213
+   ]
+  },
+  {
+   "dataset": "fashion",
+   "config": "adam-tanh-rep2-adam_alpha2-e200",
+   "ari": [
+    0.8324211159077782,
+    0.8408523175393089,
+    0.8324211159077782,
+    0.8026709827718895,
+    0.8408523175393089,
+    0.8026709827718895
+   ]
+  },
+  {
+   "dataset": "mnist-int8",
+   "config": "default",
+   "ari": [
+    0.948599167258533,
+    0.9548895300921854,
+    0.948599167258533,
+    0.9469526907874797,
+    0.9548895300921854,
+    0.9469526907874797
+   ]
+  },
+  {
+   "dataset": "mnist-int8",
+   "config": "adam-tanh-rep4-adam_alpha2-e200",
+   "ari": [
+    0.3511937935253569,
+    0.32518338033974514,
+    0.3511937935253569,
+    0.43741040864205166,
+    0.32518338033974514,
+    0.43741040864205166
+   ]
+  },
+  {
+   "dataset": "mnist-int8",
+   "config": "adam-tanh-rep4-adam_alpha2-e100",
+   "ari": [
+    0.3974549878116873,
+    0.551104793928551,
+    0.3974549878116873,
+    0.3498578649806577,
+    0.551104793928551,
+    0.3498578649806577
+   ]
+  },
+  {
+   "dataset": "mnist-int8",
+   "config": "adam-tanh-rep4-e200",
+   "ari": [
+    0.4547610721213413,
+    0.46289908561108545,
+    0.3872675304814068,
+    0.6765911711084467,
+    0.46289908561108545,
+    0.6765911711084467
+   ]
+  },
+  {
+   "dataset": "mnist-int8",
+   "config": "adam-tanh-rep2-adam_alpha2-e200",
+   "ari": [
+    0.43302041490007454,
+    0.38871104684336094,
+    0.20532256260895873,
+    0.9497318268944368,
+    0.19949373810698479,
+    0.9497318268944368
+   ]
+  }
+ ]
+}
