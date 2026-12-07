@@ -340,7 +340,7 @@ def _emit_dots_neon(context, builder, sig, args, n_rows, nibbles, mode):
     """i8mm: ``usdot`` (u8 x s8 into 4 x i32 per 16 bytes). dotprod: ``sdot``
     on the codes shifted to signed (c - 128, by flipping the top bit), plus
     ``128 * sum(w)`` (summed with ``sdot`` against ones, once per weight row
-    and shared by the rows)."""
+    and shared by the rows); 4-bit codes need no shift."""
     row_pointers, query_rows, width = _setup(context, builder, sig, args, n_rows, nibbles)
     halves = 2 if nibbles else 1
     name = "usdot" if mode == "i8mm" else "sdot"
@@ -350,12 +350,19 @@ def _emit_dots_neon(context, builder, sig, args, n_rows, nibbles, mode):
         f"llvm.aarch64.neon.{name}.v4i32.v16i8",
     )
     zero = ir.Constant(_V4I32, None)
+    # One accumulator per row and lane: both nibbles of 4-bit codes add into
+    # it (two dependent dots per chunk), so dot4_u4 keeps 16 accumulators
+    # rather than 32, which with the weights and chunks would not fit in the
+    # 32 NEON registers.
     slots = [
-        [[cgutils.alloca_once_value(builder, zero) for _ in range(_NEON_LANES)]
-         for _ in range(halves)]
+        [cgutils.alloca_once_value(builder, zero) for _ in range(_NEON_LANES)]
         for _ in range(n_rows)
     ]
-    signed = mode == "dotprod"
+    nibble_mask = ir.Constant(_V16I8, [15] * 16)
+    nibble_shift = ir.Constant(_V16I8, [4] * 16)
+    # dotprod's sdot needs signed codes: 8-bit codes are shifted by -128 and
+    # corrected with 128 * sum(w); nibbles (0..15) are already valid int8.
+    signed = mode == "dotprod" and not nibbles
     if signed:
         weight_sums = [
             [cgutils.alloca_once_value(builder, zero) for _ in range(_NEON_LANES)]
@@ -377,13 +384,20 @@ def _emit_dots_neon(context, builder, sig, args, n_rows, nibbles, mode):
                     )
             for r in range(n_rows):
                 chunk = _load(builder, row_pointers[r], offset, _V16I8)
-                parts = _nibbles(builder, chunk, _V16I8, _V8I16, 16) if nibbles else (chunk,)
+                if nibbles:
+                    # Byte-wise shift (one ushr): the high nibble needs no mask
+                    parts = (
+                        builder.and_(chunk, nibble_mask),
+                        builder.lshr(chunk, nibble_shift),
+                    )
+                else:
+                    parts = (chunk,)
+                slot = slots[r][lane]
+                value = builder.load(slot)
                 for h in range(halves):
                     codes = builder.xor(parts[h], flip) if signed else parts[h]
-                    slot = slots[r][h][lane]
-                    builder.store(
-                        builder.call(dot, [builder.load(slot), codes, weights[h]]), slot
-                    )
+                    value = builder.call(dot, [value, codes, weights[h]])
+                builder.store(value, slot)
     reduce = cgutils.get_or_insert_function(
         builder.module, ir.FunctionType(_I32, [_V4I32]), "llvm.vector.reduce.add.v4i32"
     )
@@ -402,9 +416,7 @@ def _emit_dots_neon(context, builder, sig, args, n_rows, nibbles, mode):
         correction = builder.shl(correction, ir.Constant(_I32, 7))
     totals = []
     for r in range(n_rows):
-        total = reduced(slots[r][0])
-        if nibbles:
-            total = builder.add(total, reduced(slots[r][1]))
+        total = reduced(slots[r])
         if signed:
             total = builder.add(total, correction)
         totals.append(total)

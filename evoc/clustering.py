@@ -32,6 +32,7 @@ from .knn_graph import knn_graph
 from .label_propagation import label_propagation_init
 from .node_embedding import node_embedding
 from .graph_construction import finite_mean_distance, neighbor_graph_matrix
+from .search.index import search_options
 from .prediction import (
     SERIAL_BATCH_SIZE,
     ClusterHierarchy,
@@ -686,9 +687,18 @@ class EVoC(BaseEstimator, ClusterMixin):
         the label propagation process takes to converge when node_embedding_init
         is set to 'label_prop'.
 
-    prediction_data : bool, default=False
+    prediction_data : bool or dict, default=False
         Whether to keep the extra information needed to assign new data to
-        clusters with ``predict`` and to update the model with ``update``. This
+        clusters with ``predict`` and to update the model with ``update``. A
+        dict also turns it on and sets options of the nearest neighbor search
+        those use: ``search_quantization`` ("sq8" or "sq4" to search 8- or
+        4-bit codes of the data and rerank the best ``candidate_width``
+        candidates exactly, for float data, and "sq4" for int8 data; None for
+        exact search; the default "auto" searches codes of float data with at
+        least 128 features, SQ4 or SQ8 depending on how well 4-bit codes
+        preserve the k-NN graph's distances, and other data exactly) and
+        ``candidate_width`` (None for twice the number of neighbors each
+        search asks for). This
         keeps a copy of the training data, the node embedding, and the cluster
         trees, so it uses roughly as much extra memory as the training data. The
         clustering results are the same either way.
@@ -814,6 +824,7 @@ class EVoC(BaseEstimator, ClusterMixin):
         X = check_array(X)
         current_random_state = check_random_state(self.random_state)
         self._clear_prediction_caches()
+        search_options(self.prediction_data, X.dtype)  # validates the options
 
         results = evoc_clusters(
             X,
@@ -1022,7 +1033,12 @@ class EVoC(BaseEstimator, ClusterMixin):
         if k < 2:
             raise ValueError("k must be at least 2")
         index = self._get_search_index()
-        return index.query(X, min(k - 1, index.n_samples), epsilon=epsilon)
+        return index.query(
+            X,
+            min(k - 1, index.n_samples),
+            epsilon=epsilon,
+            candidate_width=search_options(self.prediction_data)[1],
+        )
 
     def _resolve_thresholds(self, noise_threshold, n_layers):
         if noise_threshold is None:
@@ -1292,6 +1308,7 @@ class EVoC(BaseEstimator, ClusterMixin):
                 random_state=check_random_state(self.random_state).randint(
                     0, np.iinfo(np.int32).max
                 ),
+                quantization=search_options(self.prediction_data)[0],
             )
         return self._search_index
 
@@ -1427,8 +1444,11 @@ class EVoC(BaseEstimator, ClusterMixin):
             )
 
         index = self._get_search_index()
+        candidate_width = search_options(self.prediction_data)[1]
         if has_expired:
-            keep = resolve_expired(X_expired, pdata.data, index)
+            keep = resolve_expired(
+                X_expired, pdata.data, index, candidate_width=candidate_width
+            )
         else:
             keep = np.ones(n_current, dtype=bool)
         n_old = int(keep.sum())
@@ -1443,7 +1463,9 @@ class EVoC(BaseEstimator, ClusterMixin):
         if has_new:
             # Ask for extra neighbours when some of them may have expired
             n_query = min(k - 1 + min(n_expired, k - 1), n_current)
-            q_inds, q_dists = index.query(X_new, n_query, epsilon=epsilon)
+            q_inds, q_dists = index.query(
+                X_new, n_query, epsilon=epsilon, candidate_width=candidate_width
+            )
             new_data, new_inv_norms = prepare_data(np.asarray(X_new))
         else:
             n_features = pdata.data.shape[1]

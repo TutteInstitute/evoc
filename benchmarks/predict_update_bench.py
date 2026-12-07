@@ -51,6 +51,10 @@ FILES = {
     "test_x": "t10k-images-idx3-ubyte.gz",
     "test_y": "t10k-labels-idx1-ubyte.gz",
 }
+# EVoC's prediction_data: True, or a dict of search options
+# (--prediction-data '{"search_quantization": "sq4"}')
+PREDICTION_DATA = True
+
 DTYPES = {
     "float": lambda x: x.astype(np.float32),
     "uint8": lambda x: np.packbits(x > 127, axis=1),
@@ -216,7 +220,7 @@ def bench_search(name, X, Q, n_eval=1000):
 def bench_predict(name, X, y, Q, yq, seeds):
     n = X.shape[0]
     full = np.vstack([X, Q])
-    model = EVoC(random_state=0, prediction_data=True).fit(X)
+    model = EVoC(random_state=0, prediction_data=PREDICTION_DATA).fit(X)
     t = time.perf_counter()
     model.prepare_prediction()
     prepare = time.perf_counter() - t
@@ -276,7 +280,7 @@ def bench_update(name, X, y, Q, yq, seeds):
     n = X.shape[0]
     full = np.vstack([X, Q])
     y_full = np.concatenate([y, yq])
-    model = EVoC(random_state=0, prediction_data=True).fit(X)
+    model = EVoC(random_state=0, prediction_data=PREDICTION_DATA).fit(X)
     model.prepare_prediction()
     blob = pickle.dumps(model)
     old_labels = model.labels_.copy()
@@ -294,6 +298,7 @@ def bench_update(name, X, y, Q, yq, seeds):
         return wrapper
 
     patched = [
+        (SearchIndex, "query", "search"),
         (update_module, "update_knn_graph", "k-NN"),
         (clustering, "neighbor_graph_matrix", "fuzzy graph"),
         (clustering, "node_embedding", "embedding"),
@@ -318,7 +323,7 @@ def bench_update(name, X, y, Q, yq, seeds):
             t = time.perf_counter()
             m.prepare_prediction()
             refresh = time.perf_counter() - t
-            stages = ("k-NN", "fuzzy graph", "embedding", "recluster")
+            stages = ("search", "k-NN", "fuzzy graph", "embedding", "recluster")
             cost_rows.append(
                 [name, n_new]
                 + [f"{timings.get(s, 0.0):.2f}" for s in stages]
@@ -411,7 +416,7 @@ def bench_update(name, X, y, Q, yq, seeds):
 def bench_window(name, X, y, Q, yq, window=60_000, step=5_000, n_steps=2):
     full = np.vstack([X, Q])
     y_full = np.concatenate([y, yq])
-    model = EVoC(random_state=0, prediction_data=True).fit(full[:window])
+    model = EVoC(random_state=0, prediction_data=PREDICTION_DATA).fit(full[:window])
     model.prepare_prediction()
     warm = pickle.loads(pickle.dumps(model))
     warm.update(full[window : window + 200], X_expired=np.arange(200), refresh_index=False)
@@ -465,7 +470,19 @@ def main():
         default=[],
         choices=["search", "predict", "update", "window"],
     )
+    parser.add_argument(
+        "--prediction-data",
+        default=None,
+        help="JSON dict of EVoC search options for prediction_data, e.g. "
+        '\'{"search_quantization": "sq4", "candidate_width": 30}\'',
+    )
     args = parser.parse_args()
+    if args.prediction_data:
+        import json
+
+        global PREDICTION_DATA
+        PREDICTION_DATA = json.loads(args.prediction_data)
+        print(f"prediction_data: {PREDICTION_DATA}", flush=True)
 
     print(f"numba threads: {numba.get_num_threads()}, seeds: {args.seeds}", flush=True)
     search_rows, predict_rows, predict_info = [], [], []
@@ -514,7 +531,7 @@ def main():
     if cost_rows:
         table(
             "Update: cost per stage (s)",
-            ["data", "new rows", "k-NN", "fuzzy graph", "embedding", "recluster", "index refresh", "total (excl. refresh)"],
+            ["data", "new rows", "search", "k-NN", "fuzzy graph", "embedding", "recluster", "index refresh", "total (excl. refresh)"],
             cost_rows,
         )
         table("Refit on all 70k rows (s)", ["data", "fit"], refit_times)

@@ -124,8 +124,9 @@ def _ov_distance_to(query, query_inv_norm, data, inv_norms, candidate):
     return impl
 
 
-def four_distances_to(query, query_inv_norm, data, inv_norms, candidates, out):
-    """Distances from ``query`` to the four rows ``data[candidates]`` into ``out``."""
+def four_distances_to(query, query_inv_norm, data, inv_norms, candidates, start, out):
+    """Distances from ``query`` to the four rows ``data[candidates[start:start + 4]]``
+    into ``out``."""
     raise NotImplementedError("four_distances_to is only available in numba code")
 
 
@@ -154,48 +155,62 @@ def _four_dots_int8(x, y0, y1, y2, y3):
 
 
 @overload(four_distances_to, jit_options={"fastmath": True})
-def _ov_four_distances_to(query, query_inv_norm, data, inv_norms, candidates, out):
+def _ov_four_distances_to(
+    query, query_inv_norm, data, inv_norms, candidates, start, out
+):
     if data.dtype == numba.types.uint8:
         # Batching popcounts was measured slower than four single comparisons
 
-        def impl(query, query_inv_norm, data, inv_norms, candidates, out):
-            out[0] = bit_distance(query, data[candidates[0]])
-            out[1] = bit_distance(query, data[candidates[1]])
-            out[2] = bit_distance(query, data[candidates[2]])
-            out[3] = bit_distance(query, data[candidates[3]])
+        def impl(query, query_inv_norm, data, inv_norms, candidates, start, out):
+            c0 = candidates[start]
+            c1 = candidates[start + 1]
+            c2 = candidates[start + 2]
+            c3 = candidates[start + 3]
+            out[0] = bit_distance(query, data[c0])
+            out[1] = bit_distance(query, data[c1])
+            out[2] = bit_distance(query, data[c2])
+            out[3] = bit_distance(query, data[c3])
 
     elif data.dtype == numba.types.int8:
 
-        def impl(query, query_inv_norm, data, inv_norms, candidates, out):
+        def impl(query, query_inv_norm, data, inv_norms, candidates, start, out):
+            c0 = candidates[start]
+            c1 = candidates[start + 1]
+            c2 = candidates[start + 2]
+            c3 = candidates[start + 3]
             s0, s1, s2, s3 = _four_dots_int8(
                 query,
-                data[candidates[0]],
-                data[candidates[1]],
-                data[candidates[2]],
-                data[candidates[3]],
+                data[c0],
+                data[c1],
+                data[c2],
+                data[c3],
             )
             out[0] = similarity_to_output(
-                np.float32(s0) * query_inv_norm * inv_norms[candidates[0]]
+                np.float32(s0) * query_inv_norm * inv_norms[c0]
             )
             out[1] = similarity_to_output(
-                np.float32(s1) * query_inv_norm * inv_norms[candidates[1]]
+                np.float32(s1) * query_inv_norm * inv_norms[c1]
             )
             out[2] = similarity_to_output(
-                np.float32(s2) * query_inv_norm * inv_norms[candidates[2]]
+                np.float32(s2) * query_inv_norm * inv_norms[c2]
             )
             out[3] = similarity_to_output(
-                np.float32(s3) * query_inv_norm * inv_norms[candidates[3]]
+                np.float32(s3) * query_inv_norm * inv_norms[c3]
             )
 
     else:
 
-        def impl(query, query_inv_norm, data, inv_norms, candidates, out):
+        def impl(query, query_inv_norm, data, inv_norms, candidates, start, out):
+            c0 = candidates[start]
+            c1 = candidates[start + 1]
+            c2 = candidates[start + 2]
+            c3 = candidates[start + 3]
             s0, s1, s2, s3 = _four_dots_float(
                 query,
-                data[candidates[0]],
-                data[candidates[1]],
-                data[candidates[2]],
-                data[candidates[3]],
+                data[c0],
+                data[c1],
+                data[c2],
+                data[c3],
             )
             out[0] = similarity_to_output(s0)
             out[1] = similarity_to_output(s1)

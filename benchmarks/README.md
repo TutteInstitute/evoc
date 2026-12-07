@@ -5,8 +5,10 @@
 | `predict_update_bench.py` | `SearchIndex` search, `predict`, `update` and moving-window refits |
 | `fit_stage_bench.py` | time and peak RSS of each stage of an EVoC fit (`knn_graph`, `neighbor_graph_matrix`, `label_propagation_init`, `node_embedding`, `cluster_embedding`), k-NN recall against brute force, and ARI / AMI with the true labels |
 | `layout_quality_eval.py` | a grid of `node_embedding` options (optimizer, gradient cap, repulsion strength, hard negatives, …) scored on clustering quality, seed stability, k-NN preservation and silhouette |
+| `quantized_search_bench.py` | `SearchIndex` exact search (several `epsilon`) and SQ8 / SQ4 quantized search (several `candidate_width`): recall@10 against brute force, parallel batch, serial and single-query times, build time and memory; with `--predict`, `predict_layers` agreement with the exact search |
+| `rcm_order_experiment.py` | reverse Cuthill-McKee vertex order of the search index against its search-tree leaf order |
 
-All three print markdown tables. Run them from the repository root with EVoC
+All of them print markdown tables. Run them from the repository root with EVoC
 installed (`pip install -e .`). `psutil` is optional; `fit_stage_bench.py` uses
 it for per-stage peak RSS. RSS numbers are absolute and carry over between
 datasets in one run, so for memory comparisons run one dataset per invocation.
@@ -138,3 +140,26 @@ To exercise EVoC's quantized paths on the same embeddings, save an int8 copy
 (`np.round(X / np.abs(X).max() * 127).astype(np.int8)`) or a binary copy
 (`np.packbits(X > 0, axis=1)`, which EVoC reads as uint8 bit vectors) next to
 the float one and point `npy:` at it.
+
+## Search benchmarks
+
+```bash
+E=~/.cache/evoc_bench/embeddings
+# Exact vs quantized search, and predict agreement with the exact search
+python benchmarks/quantized_search_bench.py --datasets mnist mnist-int8 \
+    npy:$E/cifar100_evoc_bench_X.npy:$E/cifar100_evoc_bench_y.npy --predict
+
+# The exact search of another checkout, for before / after comparisons
+PYTHONPATH=/path/to/other/checkout python benchmarks/quantized_search_bench.py \
+    --datasets mnist --modes exact --json before.json
+
+# Update costs with quantized search
+python benchmarks/predict_update_bench.py --datasets mnist --skip search predict window \
+    --prediction-data '{"search_quantization": "sq8"}'
+```
+
+`quantized_search_bench.py` takes `npy:<path_X>[:<path_y>]` sets too (a random
+10,000-row hold-out is the queries) and caches k-NN graphs in
+`~/.cache/evoc_bench/graphs` (`--graph-cache`). Configurations are timed in
+interleaved rounds and medians reported; for before / after comparisons also
+alternate the two checkouts' runs.

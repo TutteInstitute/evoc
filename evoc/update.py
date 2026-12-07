@@ -435,7 +435,9 @@ def stable_relabel(old_labels, new_labels, min_new_label=None):
     return relabelled.astype(new_labels.dtype), mapping
 
 
-def resolve_expired(X_expired, data, search_index, n_candidates=16):
+def resolve_expired(
+    X_expired, data, search_index, n_candidates=16, candidate_width=None
+):
     """Which current rows to keep, given the rows to expire.
 
     ``X_expired`` is either 1-D (integer row positions, or a boolean mask over
@@ -444,6 +446,8 @@ def resolve_expired(X_expired, data, search_index, n_candidates=16):
     in the stored representation: exactly for int8 and uint8 data, and to
     within float32 rounding after L2 normalisation for float data (EVoC only
     uses the direction of float vectors).
+
+    ``candidate_width`` is passed to the search (quantized indexes only).
 
     Returns a boolean keep mask of shape (n_rows,).
     """
@@ -483,7 +487,9 @@ def resolve_expired(X_expired, data, search_index, n_candidates=16):
     # Validates dtype and number of features
     queries, _, _, _ = search_index._prepare_queries(expired)
     k = min(n_candidates, n_rows)
-    candidates, _ = search_index.query(expired, k, epsilon=0.2)
+    candidates, _ = search_index.query(
+        expired, k, epsilon=0.2, candidate_width=candidate_width
+    )
     if data.dtype == np.float32:
         tolerance = 1e-5
 
