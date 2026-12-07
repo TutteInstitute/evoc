@@ -52,6 +52,8 @@ from .prediction import (
 )
 from .search.kernels import prepare_data
 
+PERSISTENCE_WEIGHTINGS = ("distance", "uniform")
+
 # node_embedding options that evoc_clusters / EVoC pass through
 # ``node_embedding_kwds``; everything else node_embedding takes is set by the
 # pipeline itself.
@@ -110,6 +112,7 @@ def build_cluster_layers(
     min_similarity_threshold=0.2,
     max_layers=10,
     return_tree=False,
+    persistence_weighting="distance",
 ):
     """Build hierarchical cluster layers from embedding data.
 
@@ -151,6 +154,15 @@ def build_cluster_layers(
         recording the condensed tree(s) and the clusters selected for each
         layer, and the core distances of the points in ``data``.
 
+    persistence_weighting : {'distance', 'uniform'}, default='distance'
+        How a cluster's lifetime over minimum cluster sizes is weighted when
+        layers are ranked by total persistence. 'distance' weights it by
+        ``exp(-d)``, with ``d`` the embedding distance at which the cluster
+        splits, which depends on the embedding's absolute scale: in spread-out
+        embeddings (e.g. from high repulsion strengths) coarse clusters split
+        at large distances and are down-weighted. 'uniform' uses the lifetime
+        in cluster sizes alone, which does not depend on the scale.
+
     Returns
     -------
     cluster_layers : list of array-like of shape (n_samples,)
@@ -171,6 +183,11 @@ def build_cluster_layers(
     core_distances : array of shape (n_samples,)
         Only returned if ``return_tree`` is True.
     """
+    if persistence_weighting not in PERSISTENCE_WEIGHTINGS:
+        raise ValueError(
+            f"persistence_weighting should be 'distance' or 'uniform', "
+            f"not {persistence_weighting!r}"
+        )
     n_samples = data.shape[0]
     min_cluster_size = base_min_cluster_size
     cluster_layers = []
@@ -225,6 +242,8 @@ def build_cluster_layers(
         births, deaths, parents, lambda_deaths = min_cluster_size_barcode(
             cluster_tree, n_samples, min_cluster_size
         )
+        if persistence_weighting == "uniform":
+            lambda_deaths = np.ones_like(lambda_deaths)
         sizes, total_persistence = compute_total_persistence(
             births, deaths, lambda_deaths
         )
@@ -309,6 +328,7 @@ def cluster_embedding(
     min_similarity_threshold=0.2,
     max_layers=10,
     return_tree=False,
+    persistence_weighting="distance",
 ):
     """Cluster a node embedding into layers, as ``evoc_clusters`` does.
 
@@ -357,6 +377,7 @@ def cluster_embedding(
         min_similarity_threshold=min_similarity_threshold,
         max_layers=max_layers,
         return_tree=return_tree,
+        persistence_weighting=persistence_weighting,
     )
     if return_tree:
         return layer_results
@@ -384,6 +405,7 @@ def evoc_clusters(
     n_label_prop_iter=20,
     prediction_data=False,
     node_embedding_kwds=None,
+    persistence_weighting="distance",
 ):
     """Cluster data using the EVoC algorithm.
 
@@ -500,6 +522,14 @@ def evoc_clusters(
         recorded in the prediction data, so ``predict`` and ``update`` refine
         positions with the same optimizer and repulsion.
 
+    persistence_weighting : {'distance', 'uniform'}, default='distance'
+        How cluster layers are ranked: by persistence over minimum cluster
+        sizes weighted by ``exp(-d)`` of the embedding distance ``d`` at which
+        clusters split ('distance'), or by the persistence in cluster sizes
+        alone ('uniform'), which does not depend on the embedding's scale and
+        suits spread-out embeddings such as those from high
+        ``repulsion_strength`` layouts.
+
     Returns
     -------
 
@@ -597,6 +627,7 @@ def evoc_clusters(
         min_similarity_threshold=min_similarity_threshold,
         max_layers=max_layers,
         return_tree=prediction_data,
+        persistence_weighting=persistence_weighting,
     )
 
     result = [
@@ -638,6 +669,7 @@ def evoc_clusters(
                     max_layers=max_layers,
                     reproducible_flag=reproducible_flag,
                     node_embedding_kwds=layout_kwds,
+                    persistence_weighting=persistence_weighting,
                 ),
             )
         )
@@ -749,6 +781,14 @@ class EVoC(BaseEstimator, ClusterMixin):
         :func:`evoc_clusters`. None keeps the default layout. ``predict``,
         ``embed`` and ``update`` follow the same options.
 
+    persistence_weighting : {'distance', 'uniform'}, default='distance'
+        How cluster layers are ranked: by persistence over minimum cluster
+        sizes weighted by ``exp(-d)`` of the embedding distance ``d`` at which
+        clusters split ('distance'), or by the persistence in cluster sizes
+        alone ('uniform'), which does not depend on the embedding's scale and
+        suits spread-out embeddings such as those from high
+        ``repulsion_strength`` layouts.
+
     Attributes
     ----------
 
@@ -819,6 +859,7 @@ class EVoC(BaseEstimator, ClusterMixin):
         n_label_prop_iter=20,
         prediction_data: bool = False,
         node_embedding_kwds: dict | None = None,
+        persistence_weighting: str = "distance",
     ) -> None:
         self.n_neighbors = n_neighbors
         self.noise_level = noise_level
@@ -837,6 +878,7 @@ class EVoC(BaseEstimator, ClusterMixin):
         self.n_label_prop_iter = n_label_prop_iter
         self.prediction_data = prediction_data
         self.node_embedding_kwds = node_embedding_kwds
+        self.persistence_weighting = persistence_weighting
 
     def fit_predict(self, X, y=None, **fit_params):
         """Fit the model to the data and return the clustering labels.
@@ -894,6 +936,7 @@ class EVoC(BaseEstimator, ClusterMixin):
             n_label_prop_iter=self.n_label_prop_iter,
             prediction_data=self.prediction_data,
             node_embedding_kwds=self.node_embedding_kwds,
+            persistence_weighting=self.persistence_weighting,
         )
         (
             self.cluster_layers_,
@@ -1610,6 +1653,9 @@ class EVoC(BaseEstimator, ClusterMixin):
                     min_similarity_threshold=params["min_similarity_threshold"],
                     max_layers=params["max_layers"],
                     return_tree=True,
+                    persistence_weighting=params.get(
+                        "persistence_weighting", "distance"
+                    ),
                 )
             )
             if relabel:
