@@ -528,10 +528,17 @@ def main():
         choices=sorted(STAGES),
         help="run these staged grids (plus 'default') instead of the built-in grid",
     )
+    parser.add_argument(
+        "--legacy-base",
+        action="store_true",
+        help="apply configs on top of EVoC's layout before its current defaults "
+        "(momentum, clip, strength 1, 50 epochs, 'distance' persistence "
+        "weighting), as the staged grids in results/layout_eval.md were run",
+    )
     args = parser.parse_args()
     if args.n_threads:
         numba.set_num_threads(args.n_threads)
-    params = evoc_defaults()
+    params = evoc_defaults(legacy=args.legacy_base)
     if args.node_embedding_dim:
         params["node_embedding_dim"] = args.node_embedding_dim
 

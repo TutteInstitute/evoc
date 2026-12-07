@@ -61,7 +61,13 @@ from predict_update_bench import (  # noqa: E402
     tie_aware_recall,
 )
 
-from evoc.clustering import cluster_embedding, evoc_clusters  # noqa: E402
+from evoc.clustering import (  # noqa: E402
+    LEGACY_N_EPOCHS,
+    LEGACY_NODE_EMBEDDING_KWDS,
+    check_node_embedding_kwds,
+    cluster_embedding,
+    evoc_clusters,
+)
 from evoc.clustering_utilities import find_duplicates  # noqa: E402
 from evoc.graph_construction import neighbor_graph_matrix  # noqa: E402
 from evoc.knn_graph import knn_graph  # noqa: E402
@@ -214,13 +220,22 @@ def _null_stage(stage):
 
 
 # ---------------------------------------------------------------------- stages
-def evoc_defaults():
-    """Default arguments of ``evoc_clusters`` (so the stages track its defaults)."""
-    return {
+def evoc_defaults(legacy=False):
+    """Default arguments of ``evoc_clusters`` (so the stages track its defaults).
+    With ``legacy``, the layout and layer selection EVoC used before its
+    Adam / tanh / strength-4 defaults (momentum, 50 epochs, 'distance')."""
+    params = {
         name: p.default
         for name, p in inspect.signature(evoc_clusters).parameters.items()
         if p.default is not inspect.Parameter.empty
     }
+    if legacy:
+        params.update(
+            n_epochs=LEGACY_N_EPOCHS,
+            node_embedding_kwds=dict(LEGACY_NODE_EMBEDDING_KWDS),
+            persistence_weighting="distance",
+        )
+    return params
 
 
 def filter_kwargs(fn, kwargs):
@@ -281,6 +296,7 @@ def embedding_kwargs(n_components, init, random_state, params):
         verbose=False,
         reproducible_flag=params["reproducible_flag"],
         initial_alpha=0.1,
+        **check_node_embedding_kwds(params.get("node_embedding_kwds")),
     )
 
 
@@ -294,6 +310,11 @@ def clustering_kwargs(params):
         reproducible_flag=params["reproducible_flag"],
         min_similarity_threshold=params["min_similarity_threshold"],
         max_layers=params["max_layers"],
+        **(
+            {"persistence_weighting": params["persistence_weighting"]}
+            if "persistence_weighting" in params
+            else {}
+        ),
     )
 
 
@@ -544,10 +565,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     add_common_args(parser, ["mnist", "fashion", "mnist-int8", "mnist-uint8"])
     parser.add_argument("--baseline", default=None, help="--json output to compare with")
+    parser.add_argument(
+        "--legacy-base",
+        action="store_true",
+        help="use EVoC's layout before its current defaults (momentum, clip, "
+        "strength 1, 50 epochs, 'distance' persistence weighting)",
+    )
     args = parser.parse_args()
     if args.n_threads:
         numba.set_num_threads(args.n_threads)
-    params = evoc_defaults()
+    params = evoc_defaults(legacy=args.legacy_base)
     print(
         f"numba threads: {numba.get_num_threads()}, seeds: {args.seeds}, "
         f"git: {git_revision()}",

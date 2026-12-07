@@ -36,6 +36,10 @@ import numpy as np
 from sklearn.metrics import adjusted_rand_score
 
 from evoc import EVoC
+from evoc.clustering import LEGACY_N_EPOCHS, LEGACY_NODE_EMBEDDING_KWDS
+
+# Extra EVoC arguments for every fit (set by --legacy-base)
+EVOC_KWARGS = {}
 from evoc.knn_graph import knn_graph
 from evoc.numba_kdtree import build_kdtree, parallel_tree_query
 from evoc.search import SearchIndex
@@ -216,11 +220,11 @@ def bench_search(name, X, Q, n_eval=1000):
 def bench_predict(name, X, y, Q, yq, seeds):
     n = X.shape[0]
     full = np.vstack([X, Q])
-    model = EVoC(random_state=0, prediction_data=True).fit(X)
+    model = EVoC(**EVOC_KWARGS, random_state=0, prediction_data=True).fit(X)
     t = time.perf_counter()
     model.prepare_prediction()
     prepare = time.perf_counter() - t
-    refits = [EVoC(random_state=100 + s).fit(full) for s in range(max(seeds, 2))]
+    refits = [EVoC(**EVOC_KWARGS, random_state=100 + s).fit(full) for s in range(max(seeds, 2))]
     timings, predictions = {}, {}
     for method in ("vote", "embedding"):
         t = time.perf_counter()
@@ -276,7 +280,7 @@ def bench_update(name, X, y, Q, yq, seeds):
     n = X.shape[0]
     full = np.vstack([X, Q])
     y_full = np.concatenate([y, yq])
-    model = EVoC(random_state=0, prediction_data=True).fit(X)
+    model = EVoC(**EVOC_KWARGS, random_state=0, prediction_data=True).fit(X)
     model.prepare_prediction()
     blob = pickle.dumps(model)
     old_labels = model.labels_.copy()
@@ -329,7 +333,7 @@ def bench_update(name, X, y, Q, yq, seeds):
             setattr(module, attr, original)
 
     t = time.perf_counter()
-    refits = [EVoC(random_state=100 + s).fit(full) for s in range(seeds)]
+    refits = [EVoC(**EVOC_KWARGS, random_state=100 + s).fit(full) for s in range(seeds)]
     refit_time = (time.perf_counter() - t) / seeds
 
     # k-NN recall of the updated graph against a from-scratch graph
@@ -411,11 +415,11 @@ def bench_update(name, X, y, Q, yq, seeds):
 def bench_window(name, X, y, Q, yq, window=60_000, step=5_000, n_steps=2):
     full = np.vstack([X, Q])
     y_full = np.concatenate([y, yq])
-    model = EVoC(random_state=0, prediction_data=True).fit(full[:window])
+    model = EVoC(**EVOC_KWARGS, random_state=0, prediction_data=True).fit(full[:window])
     model.prepare_prediction()
     warm = pickle.loads(pickle.dumps(model))
     warm.update(full[window : window + 200], X_expired=np.arange(200), refresh_index=False)
-    previous_refit = EVoC(random_state=100).fit(full[:window])
+    previous_refit = EVoC(**EVOC_KWARGS, random_state=100).fit(full[:window])
     rows = []
     for i in range(n_steps):
         start, stop = (i + 1) * step, window + (i + 1) * step
@@ -424,7 +428,7 @@ def bench_window(name, X, y, Q, yq, window=60_000, step=5_000, n_steps=2):
         model.update(full[stop - step : stop], X_expired=np.arange(step))
         elapsed = time.perf_counter() - t
         t = time.perf_counter()
-        refit = EVoC(random_state=101 + i).fit(full[start:stop])
+        refit = EVoC(**EVOC_KWARGS, random_state=101 + i).fit(full[start:stop])
         refit_time = time.perf_counter() - t
 
         shared = model.sample_ids_[: window - step]
@@ -465,7 +469,19 @@ def main():
         default=[],
         choices=["search", "predict", "update", "window"],
     )
+    parser.add_argument(
+        "--legacy-base",
+        action="store_true",
+        help="fit with EVoC's layout before its current defaults (momentum, "
+        "clip, strength 1, 50 epochs, 'distance' persistence weighting)",
+    )
     args = parser.parse_args()
+    if args.legacy_base:
+        EVOC_KWARGS.update(
+            n_epochs=LEGACY_N_EPOCHS,
+            node_embedding_kwds=dict(LEGACY_NODE_EMBEDDING_KWDS),
+            persistence_weighting="distance",
+        )
 
     print(f"numba threads: {numba.get_num_threads()}, seeds: {args.seeds}", flush=True)
     search_rows, predict_rows, predict_info = [], [], []

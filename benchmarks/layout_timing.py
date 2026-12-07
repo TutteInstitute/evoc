@@ -81,9 +81,16 @@ def main():
     parser.add_argument("--data-dir", default="~/.cache/evoc_bench")
     parser.add_argument("--max-rows", type=int, default=None)
     parser.add_argument("--json", default=None)
+    parser.add_argument(
+        "--legacy-base",
+        action="store_true",
+        help="apply configs on top of EVoC's layout before its current defaults "
+        "(momentum, clip, strength 1, 50 epochs, 'distance' persistence "
+        "weighting), as the staged grids in results/layout_eval.md were run",
+    )
     args = parser.parse_args()
     configs = json.loads(args.configs) if args.configs else DEFAULT_CONFIGS
-    params = evoc_defaults()
+    params = evoc_defaults(legacy=args.legacy_base)
     print(f"git: {git_revision()}, repeats: {args.repeats}", flush=True)
 
     rows, results = [], []
