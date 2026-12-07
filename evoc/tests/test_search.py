@@ -321,3 +321,120 @@ def test_aligned_adjacency_survives_pickling(fitted):
             )
             assert np.all(row[degrees[v]:] == -1)
     np.testing.assert_array_equal(index._adjacency, restored._adjacency)
+
+
+# ------------------------------------------------------------ quantized search
+QUANTIZED_CASES = [("float", "sq8"), ("float", "sq4"), ("int8", "sq4")]
+
+
+@pytest.fixture(scope="module", params=QUANTIZED_CASES, ids=lambda c: "-".join(c))
+def quantized(request):
+    dtype, mode = request.param
+    X = _as_dtype(_blobs(), dtype)
+    train, test = X[:N_TRAIN], X[N_TRAIN:]
+    nn_inds, nn_dists = knn_graph(train, n_neighbors=K, random_state=42)
+    index = SearchIndex(train, nn_inds, nn_dists, random_state=42, quantization=mode)
+    return dtype, mode, train, test, nn_inds, nn_dists, index
+
+
+def test_quantized_distances_are_exact(quantized):
+    # Candidates are reranked with the exact distance, so returned distances
+    # are exact distances (output units) of the returned ids (up to the
+    # rounding of scoring four rows at once, as in the exact search)
+    _, _, train, test, _, _, index = quantized
+    inds, dists = index.query(test[:200], 10)
+    assert np.all(inds >= 0)
+    assert np.all(np.diff(dists, axis=1) >= 0)
+    data, inv = prepare_data(train)
+    qdata, qinv = prepare_data(test[:200])
+    expected = query_distances(qdata, qinv, data, inv, inds)
+    np.testing.assert_allclose(dists, expected, rtol=1e-6, atol=1e-6)
+
+
+@pytest.mark.parametrize("parallel", [False, True])
+def test_quantized_recall_at_default_width(quantized, parallel):
+    dtype, mode, train, test, _, _, index = quantized
+    inds, dists = index.query(test, 10, parallel=parallel)
+    true_inds, true_dists = _brute_force(train, test, 10)
+    recall = np.mean(dists <= true_dists[:, -1:] + 1e-6)
+    # 4-bit codes of these 48-feature blobs are coarse; on 784-feature MNIST
+    # the default width reaches 0.97 (sq4) and 0.98 (sq8)
+    assert recall >= (0.9 if mode == "sq8" else 0.8)
+    # A wider candidate list does not lose recall
+    wide, wide_dists = index.query(test, 10, candidate_width=60, parallel=parallel)
+    assert np.mean(wide_dists <= true_dists[:, -1:] + 1e-6) >= recall - 0.005
+
+
+def test_quantized_is_deterministic(quantized):
+    _, _, train, test, nn_inds, nn_dists, index = quantized
+    for parallel in (False, True):
+        a = index.query(test, 10, parallel=parallel)
+        b = index.query(test, 10, parallel=parallel)
+        np.testing.assert_array_equal(a[0], b[0])
+        np.testing.assert_array_equal(a[1], b[1])
+    # The same seed builds the same index
+    again = SearchIndex(
+        train, nn_inds, nn_dists, random_state=42, quantization=index.quantization
+    )
+    c = again.query(test, 10, parallel=False)
+    d = index.query(test, 10, parallel=False)
+    np.testing.assert_array_equal(c[0], d[0])
+    # Parallel searches each query with its own rng state; the queries that
+    # need no random initialisation agree with the serial search
+    p = index.query(test, 10, parallel=True)
+    assert np.mean(np.all(p[0] == d[0], axis=1)) > 0.95
+
+
+def test_quantized_pickle_round_trip(quantized):
+    _, _, _, test, _, _, index = quantized
+    state = index.__getstate__()
+    assert "_codes" not in state and "_quantizer" in state
+    restored = pickle.loads(pickle.dumps(index))
+    np.testing.assert_array_equal(restored._codes.codes, index._codes.codes)
+    np.testing.assert_array_equal(restored._codes.means, index._codes.means)
+    for parallel in (False, True):
+        a = index.query(test, 10, candidate_width=25, parallel=parallel)
+        b = restored.query(test, 10, candidate_width=25, parallel=parallel)
+        np.testing.assert_array_equal(a[0], b[0])
+        np.testing.assert_array_equal(a[1], b[1])
+
+
+def test_quantized_widths_and_epsilon_zero(quantized):
+    _, _, train, test, _, _, index = quantized
+    # rerank_width below candidate_width reranks only the best candidates
+    full = index.query(test[:100], 10, candidate_width=40)
+    same = index.query(test[:100], 10, candidate_width=40, rerank_width=40)
+    np.testing.assert_array_equal(full[0], same[0])
+    part = index.query(test[:100], 10, candidate_width=40, rerank_width=15)
+    assert np.all(part[0] >= 0)
+    assert np.all(part[1][:, 0] >= full[1][:, 0])
+    assert np.mean(part[1] <= full[1][:, -1:] + 1e-6) > 0.7
+    # Widths below k are raised to k
+    small = index.query(test[:100], 10, candidate_width=3, rerank_width=1)
+    assert np.all(small[0] >= 0)
+    # epsilon=0 still finds k neighbours beyond the leaf and graph degree
+    for parallel in (False, True):
+        inds, dists = index.query(test[:50], 60, epsilon=0.0, parallel=parallel)
+        assert np.all(inds >= 0)
+        assert np.all(np.isfinite(dists))
+
+
+def test_quantized_zero_queries():
+    X = _as_dtype(_blobs(1), "float")
+    train, test = X[:N_TRAIN], X[N_TRAIN:].copy()
+    nn_inds, nn_dists = knn_graph(train, n_neighbors=K, random_state=0)
+    index = SearchIndex(train, nn_inds, nn_dists, random_state=0, quantization="sq4")
+    test[3] = 0.0
+    inds, dists = index.query(test, 5)
+    assert np.all(inds[3] == -1)
+    assert np.all(np.isinf(dists[3]))
+    assert np.all(inds[4] >= 0)
+
+
+def test_quantization_validation():
+    X = _blobs()[:N_TRAIN]
+    for dtype, mode in [("uint8", "sq4"), ("uint8", "sq8"), ("int8", "sq8"), ("float", "pq")]:
+        data = _as_dtype(X, dtype)
+        nn_inds, nn_dists = knn_graph(data[:500], n_neighbors=K, random_state=0)
+        with pytest.raises(ValueError):
+            SearchIndex(data[:500], nn_inds, nn_dists, quantization=mode)

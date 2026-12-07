@@ -73,6 +73,13 @@ _SEARCH_STRUCT_FIELDS = [
     "prefetch_lines",
     "adjacency_lines",
     "vertex_order",
+    # Scalar-quantized codes for quantized search (evoc.search.quantized_search);
+    # empty arrays on an exact index, so both kinds share one struct type.
+    "codes",
+    "q_offsets",
+    "q_scales",
+    "code_means",
+    "code_prefetch_lines",
 ]
 structref.define_proxy(SearchStruct, SearchStructType, _SEARCH_STRUCT_FIELDS)
 
@@ -446,14 +453,16 @@ def search_parallel(
 def _new_search_struct(
     data, inv_norms, adjacency, tree_hyperplanes, tree_offsets,
     tree_children, tree_indices, n_neighbors, min_distance, prefetch_lines,
-    adjacency_lines, vertex_order,
+    adjacency_lines, vertex_order, codes, q_offsets, q_scales, code_means,
+    code_prefetch_lines,
 ):
     # Constructing the structref in a cached function avoids compiling its
     # constructor in every process.
     return SearchStruct(
         data, inv_norms, adjacency, tree_hyperplanes, tree_offsets,
         tree_children, tree_indices, n_neighbors, min_distance, prefetch_lines,
-        adjacency_lines, vertex_order,
+        adjacency_lines, vertex_order, codes, q_offsets, q_scales, code_means,
+        code_prefetch_lines,
     )
 
 
@@ -523,7 +532,7 @@ def default_adjacency_lines(adjacency):
 
 def make_search_struct(
     data, inv_norms, adjacency, tree, n_neighbors, min_distance, vertex_order,
-    prefetch_lines=None, adjacency_lines=None,
+    prefetch_lines=None, adjacency_lines=None, codes=None,
 ):
     """Build the structref holding an index's arrays (all read-only).
 
@@ -533,11 +542,26 @@ def make_search_struct(
     ``adjacency_lines`` default to :func:`default_prefetch_lines` and
     :func:`default_adjacency_lines`; 0 disables either prefetch.
     ``vertex_order[i]`` is the original training row of stored row ``i``.
+
+    ``codes``, for quantized search, is a :class:`~evoc.search.quantized_search.SearchCodes`
+    (codes used as is, as they are aligned).
     """
     if prefetch_lines is None:
         prefetch_lines = default_prefetch_lines(data)
     if adjacency_lines is None:
         adjacency_lines = default_adjacency_lines(adjacency)
+    if codes is None:
+        code_array = np.zeros((0, 64), dtype=np.uint8)
+        q_offsets = np.zeros(0, dtype=np.float32)
+        q_scales = np.zeros(0, dtype=np.float32)
+        code_means = np.zeros((1, 64), dtype=np.float32)
+        code_prefetch_lines = 0
+    else:
+        code_array = codes.codes
+        q_offsets = codes.offsets
+        q_scales = codes.scales
+        code_means = codes.means
+        code_prefetch_lines = default_prefetch_lines(code_array)
     return _new_search_struct(
         _readonly(data, data.dtype),
         _readonly(inv_norms, np.float32),
@@ -551,6 +575,11 @@ def make_search_struct(
         np.int64(prefetch_lines),
         np.int64(adjacency_lines),
         _readonly(vertex_order, np.int32),
+        _readonly_view(code_array),
+        _readonly(q_offsets, np.float32),
+        _readonly(q_scales, np.float32),
+        _readonly(code_means, np.float32),
+        np.int64(code_prefetch_lines),
     )
 
 
