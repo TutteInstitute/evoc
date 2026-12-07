@@ -691,11 +691,12 @@ class EVoC(BaseEstimator, ClusterMixin):
         Whether to keep the extra information needed to assign new data to
         clusters with ``predict`` and to update the model with ``update``. A
         dict also turns it on and sets options of the nearest neighbor search
-        those use: ``search_quantization`` (None for exact search, or "sq8" /
-        "sq4" to search 8- or 4-bit codes of the data and rerank the best
-        ``candidate_width`` candidates exactly; float data, and "sq4" for int8
-        data) and ``candidate_width`` (None for twice the number of neighbors
-        each search asks for). This
+        those use: ``search_quantization`` ("sq8" or "sq4" to search 8- or
+        4-bit codes of the data and rerank the best ``candidate_width``
+        candidates exactly, for float data, and "sq4" for int8 data; None for
+        exact search; the default "auto" is "sq8" for float data with at least
+        512 features and None otherwise) and ``candidate_width`` (None for
+        twice the number of neighbors each search asks for). This
         keeps a copy of the training data, the node embedding, and the cluster
         trees, so it uses roughly as much extra memory as the training data. The
         clustering results are the same either way.

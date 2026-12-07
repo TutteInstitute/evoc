@@ -94,8 +94,18 @@ def brute_force_kth(X, Q, k):
     return kth
 
 
+def quantization_kwargs(mode):
+    """SearchIndex keyword for ``mode``; none at all on code without quantized
+    search (which is exact)."""
+    import inspect
+
+    if "quantization" not in inspect.signature(SearchIndex).parameters:
+        return {}
+    return {"quantization": None if mode == "exact" else mode}
+
+
 def build_index(X, inds, dists, mode, seed=0):
-    kwargs = {} if mode == "exact" else {"quantization": mode}
+    kwargs = quantization_kwargs(mode)
     t = time.perf_counter()
     index = SearchIndex(X, inds, dists, random_state=seed, **kwargs)
     return index, time.perf_counter() - t
@@ -199,7 +209,7 @@ def bench_predict(name, X, Q, yq, modes, widths, rounds):
     labels_layer = model._labels_layer()
 
     def index_for(mode, seed):
-        kwargs = {} if mode == "exact" else {"quantization": mode}
+        kwargs = quantization_kwargs(mode)
         return prepare_search(
             pdata.data, model.nn_inds_, model.nn_dists_, random_state=seed, **kwargs
         )
@@ -215,11 +225,10 @@ def bench_predict(name, X, Q, yq, modes, widths, rounds):
     for _ in range(rounds):
         for c, (mode, width, seed, epsilon) in enumerate(configs):
             model._search_index = indexes[(mode, seed)]
-            model.prediction_data = (
-                True
-                if mode == "exact"
-                else {"search_quantization": mode, "candidate_width": width}
-            )
+            model.prediction_data = {
+                "search_quantization": None if mode == "exact" else mode,
+                "candidate_width": width,
+            }
             for method in ("vote", "embedding"):
                 t = time.perf_counter()
                 layers = model.predict_layers(Q, method=method, epsilon=epsilon)[0]

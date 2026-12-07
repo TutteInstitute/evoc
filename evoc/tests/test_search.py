@@ -438,3 +438,16 @@ def test_quantization_validation():
         nn_inds, nn_dists = knn_graph(data[:500], n_neighbors=K, random_state=0)
         with pytest.raises(ValueError):
             SearchIndex(data[:500], nn_inds, nn_dists, quantization=mode)
+
+
+def test_auto_quantization_resolves_by_dtype_and_width():
+    from evoc.search.index import AUTO_QUANTIZATION_MIN_FEATURES, _check_quantization
+
+    wide = AUTO_QUANTIZATION_MIN_FEATURES
+    assert _check_quantization("auto", np.float32, wide) == "sq8"
+    assert _check_quantization("auto", np.float32, wide - 1) is None
+    assert _check_quantization("auto", np.int8, wide) is None
+    assert _check_quantization("auto", np.uint8, wide) is None
+    X = _as_dtype(_blobs(), "float")[:N_TRAIN]
+    nn_inds, nn_dists = knn_graph(X, n_neighbors=K, random_state=0)
+    assert SearchIndex(X, nn_inds, nn_dists, quantization="auto").quantization is None

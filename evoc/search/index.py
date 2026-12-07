@@ -81,8 +81,12 @@ class SearchIndex:
         least ``PARALLEL_MIN_QUERIES`` queries in parallel (when numba has more
         than one thread) and smaller batches serially.
 
-    quantization : {None, "sq8", "sq4"}, default=None
-        Search over per-feature scalar-quantized codes of the (normalised)
+    quantization : {"auto", None, "sq8", "sq4"}, default="auto"
+        "auto" is "sq8" for float data with at least
+        ``AUTO_QUANTIZATION_MIN_FEATURES`` (512) features and None (exact
+        search) otherwise: there SQ8 search at the default ``candidate_width``
+        measured more accurate (recall@10) than the exact search at its
+        default ``epsilon``, in similar or less time. Search over per-feature scalar-quantized codes of the (normalised)
         data, 8 or 4 bits per feature, scored with integer dot products, and
         rerank the best candidates with the exact distance (see
         :mod:`evoc.search.quantized_search`). Returned distances are exact
@@ -113,10 +117,12 @@ class SearchIndex:
         max_depth=200,
         random_state=None,
         parallel_batch_queries=None,
-        quantization=None,
+        quantization="auto",
     ):
         self.input_dtype = _input_kind(data.dtype)
-        self.quantization = _check_quantization(quantization, self.input_dtype)
+        self.quantization = _check_quantization(
+            quantization, self.input_dtype, data.shape[1]
+        )
         nn_inds = np.asarray(nn_inds)
         nn_dists = np.asarray(nn_dists)
         if data.ndim != 2 or nn_inds.shape[0] != data.shape[0]:
@@ -409,7 +415,7 @@ class SearchIndex:
 
 # Search options an EVoC model takes through ``prediction_data`` (a dict)
 SEARCH_OPTIONS = ("search_quantization", "candidate_width")
-DEFAULT_SEARCH_QUANTIZATION = None
+DEFAULT_SEARCH_QUANTIZATION = "auto"
 
 
 def search_options(prediction_data, data_dtype=None):
@@ -417,7 +423,8 @@ def search_options(prediction_data, data_dtype=None):
 
     ``prediction_data`` is the model's ``prediction_data`` parameter: a bool
     (default options) or a dict with any of ``SEARCH_OPTIONS``:
-    ``search_quantization`` (None, "sq8" or "sq4"; see :class:`SearchIndex`)
+    ``search_quantization`` ("auto", None, "sq8" or "sq4"; see
+    :class:`SearchIndex`)
     and ``candidate_width`` (None or a positive int; see
     :meth:`SearchIndex.query`). With ``data_dtype`` the quantization is also
     checked against the kind of data.
@@ -433,9 +440,9 @@ def search_options(prediction_data, data_dtype=None):
     quantization = prediction_data.get(
         "search_quantization", DEFAULT_SEARCH_QUANTIZATION
     )
-    if quantization is not None and quantization not in QUANTIZATION_MODES:
+    if quantization is not None and quantization not in QUANTIZATION_MODES + ("auto",):
         raise ValueError(
-            "search_quantization should be None, 'sq8' or 'sq4', not "
+            "search_quantization should be None, 'auto', 'sq8' or 'sq4', not "
             f"{quantization!r}"
         )
     candidate_width = prediction_data.get("candidate_width", None)
@@ -450,17 +457,30 @@ def search_options(prediction_data, data_dtype=None):
                 f"{candidate_width!r}"
             )
         candidate_width = int(candidate_width)
-    if data_dtype is not None:
-        _check_quantization(quantization, _input_kind(data_dtype))
+    if data_dtype is not None and quantization != "auto":
+        _check_quantization(quantization, _input_kind(data_dtype), None)
     return quantization, candidate_width
 
 
-def _check_quantization(quantization, input_dtype):
+# quantization="auto" uses SQ8 codes for float data with at least this many
+# features (where SQ8 search measured faster than exact search at equal
+# recall@10) and exact search otherwise
+AUTO_QUANTIZATION_MIN_FEATURES = 512
+
+
+def _check_quantization(quantization, input_dtype, n_features):
+    """The quantization mode to use (None, "sq8" or "sq4"); "auto" resolves
+    with ``n_features``."""
     if quantization is None:
+        return None
+    if quantization == "auto":
+        if input_dtype == np.float32 and n_features >= AUTO_QUANTIZATION_MIN_FEATURES:
+            return "sq8"
         return None
     if quantization not in QUANTIZATION_MODES:
         raise ValueError(
-            f"quantization should be None, 'sq8' or 'sq4', not {quantization!r}"
+            "quantization should be None, 'auto', 'sq8' or 'sq4', not "
+            f"{quantization!r}"
         )
     if input_dtype == np.uint8:
         raise ValueError(

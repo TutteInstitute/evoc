@@ -24,6 +24,9 @@ from evoc.search import SearchIndex
 from evoc.search._pynnd_utils import FlatTree
 from evoc.search.search_graph import permute_graph, permute_rows
 
+# The leaf / RCM comparison is of the exact search
+EXACT = {"quantization": None}
+
 
 def rcm_relabel(index):
     """Relabel ``index`` (in place) in RCM order of its search graph; return
@@ -68,11 +71,11 @@ def main():
     for spec in args.datasets:
         name, X, _, Q, _ = load_dataset(spec, args.data_dir)
         inds, dists = cached_graph(name, X, args.graph_cache)
-        SearchIndex(X[:2000], inds[:2000] % 2000, dists[:2000])  # load code
+        SearchIndex(X[:2000], inds[:2000] % 2000, dists[:2000], **EXACT)  # load code
         t = time.perf_counter()
-        leaf = SearchIndex(X, inds, dists, random_state=0)
+        leaf = SearchIndex(X, inds, dists, random_state=0, **EXACT)
         build = time.perf_counter() - t
-        rcm = SearchIndex(X, inds, dists, random_state=0)
+        rcm = SearchIndex(X, inds, dists, random_state=0, **EXACT)
         extra = rcm_relabel(rcm)
         kth = brute_force_kth(X, Q[:2000], 10)
         timings = {"leaf": ([], []), "rcm": ([], [])}
