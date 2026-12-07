@@ -6,7 +6,8 @@ returned by :func:`evoc.knn_graph.knn_graph` (and stored as ``nn_dists_``).
 * float data (L2 normalised): ``max(-log2(cos), 0)``, where a non-positive
   cosine is replaced by the smallest positive float32 (so the distance is about
   126), exactly as ``knn_graph`` reports it;
-* int8 data: the same, with ``cos = dot * inv_norm_x * inv_norm_y``;
+* int8 data: the same, with ``cos = dot * inv_norm_x * inv_norm_y`` (the
+  exact integer dot from ``evoc.integer_dot.dot_s8`` / ``dot4_s8``);
 * uint8 (bit-packed) data: ``max(-log2(jaccard), 0)``, which is ``inf`` when the
   two vectors share no set bits (or are both all zero).
 
@@ -24,6 +25,7 @@ import numba
 import numpy as np
 from numba.extending import overload
 
+from ..integer_dot import dot_s8, dot4_s8
 from ..uint8_nndescent import load_u64_unaligned, popcnt_u64, popcnt_u8
 
 FLOAT32_MAX = np.float32(np.finfo(np.float32).max)
@@ -93,7 +95,22 @@ def bit_distance(x, y):
     return jaccard_to_output(np.float32(both) / np.float32(either))
 
 
+# int8 similarities in a fixed rounding order: norms first for single
+# distances, the dot first for four at a time (see evoc.int8_nndescent).
+from ..int8_nndescent import (  # noqa: E402
+    int8_similarity_dot_first,
+    int8_similarity_norms_first as int8_similarity,
+)
+
+
 # --------------------------------------------------------------------------- dtype dispatch
+def _native_int8(query, data):
+    """Whether the int8 kernels can use ``dot_s8`` / ``dot4_s8`` (C-order
+    query row and data); other layouts use the plain loops. Integer dot
+    products are exact, so both give identical distances."""
+    return query.layout == "C" and data.layout == "C"
+
+
 def distance_to(query, query_inv_norm, data, inv_norms, candidate):
     """Output-unit distance from ``query`` to ``data[candidate]``.
 
@@ -108,6 +125,15 @@ def _ov_distance_to(query, query_inv_norm, data, inv_norms, candidate):
 
         def impl(query, query_inv_norm, data, inv_norms, candidate):
             return bit_distance(query, data[candidate])
+
+    elif data.dtype == numba.types.int8 and _native_int8(query, data):
+
+        def impl(query, query_inv_norm, data, inv_norms, candidate):
+            return similarity_to_output(
+                int8_similarity(
+                    dot_s8(data, candidate, query), query_inv_norm, inv_norms[candidate]
+                )
+            )
 
     elif data.dtype == numba.types.int8:
 
@@ -154,6 +180,16 @@ def _four_dots_int8(x, y0, y1, y2, y3):
     return s0, s1, s2, s3
 
 
+@numba.njit(inline="always", boundscheck=False, cache=True)
+def _four_dots_int8_native(query, data, c0, c1, c2, c3):
+    return dot4_s8(data, c0, c1, c2, c3, query)
+
+
+@numba.njit(inline="always", boundscheck=False, cache=True)
+def _four_dots_int8_rows(query, data, c0, c1, c2, c3):
+    return _four_dots_int8(query, data[c0], data[c1], data[c2], data[c3])
+
+
 @overload(four_distances_to, jit_options={"fastmath": True})
 def _ov_four_distances_to(
     query, query_inv_norm, data, inv_norms, candidates, start, out
@@ -172,30 +208,25 @@ def _ov_four_distances_to(
             out[3] = bit_distance(query, data[c3])
 
     elif data.dtype == numba.types.int8:
+        four_dots = _four_dots_int8_native if _native_int8(query, data) else _four_dots_int8_rows
 
         def impl(query, query_inv_norm, data, inv_norms, candidates, start, out):
             c0 = candidates[start]
             c1 = candidates[start + 1]
             c2 = candidates[start + 2]
             c3 = candidates[start + 3]
-            s0, s1, s2, s3 = _four_dots_int8(
-                query,
-                data[c0],
-                data[c1],
-                data[c2],
-                data[c3],
-            )
+            s0, s1, s2, s3 = four_dots(query, data, c0, c1, c2, c3)
             out[0] = similarity_to_output(
-                np.float32(s0) * query_inv_norm * inv_norms[c0]
+                int8_similarity_dot_first(s0, query_inv_norm, inv_norms[c0])
             )
             out[1] = similarity_to_output(
-                np.float32(s1) * query_inv_norm * inv_norms[c1]
+                int8_similarity_dot_first(s1, query_inv_norm, inv_norms[c1])
             )
             out[2] = similarity_to_output(
-                np.float32(s2) * query_inv_norm * inv_norms[c2]
+                int8_similarity_dot_first(s2, query_inv_norm, inv_norms[c2])
             )
             out[3] = similarity_to_output(
-                np.float32(s3) * query_inv_norm * inv_norms[c3]
+                int8_similarity_dot_first(s3, query_inv_norm, inv_norms[c3])
             )
 
     else:
@@ -333,6 +364,14 @@ def _ov_internal_distance_to(query, query_inv_norm, data, inv_norms, candidate):
         def impl(query, query_inv_norm, data, inv_norms, candidate):
             return fast_bit_jaccard(query, data[candidate])
 
+    elif data.dtype == numba.types.int8 and _native_int8(query, data):
+        from ..int8_nndescent import int_dot_to_cosine_dissimilarity_norms_first
+
+        def impl(query, query_inv_norm, data, inv_norms, candidate):
+            return int_dot_to_cosine_dissimilarity_norms_first(
+                dot_s8(data, candidate, query), query_inv_norm, inv_norms[candidate]
+            )
+
     elif data.dtype == numba.types.int8:
         from ..int8_nndescent import fast_int_cosine_dissimilarity
 
@@ -377,26 +416,23 @@ def _ov_four_internal_distances_to(query, query_inv_norm, data, inv_norms, candi
             out[3] = fast_bit_jaccard(query, data[candidates[3]])
 
     elif data.dtype == numba.types.int8:
+        four_dots = _four_dots_int8_native if _native_int8(query, data) else _four_dots_int8_rows
 
         def impl(query, query_inv_norm, data, inv_norms, candidates, out):
-            s0, s1, s2, s3 = _four_dots_int8(
-                query,
-                data[candidates[0]],
-                data[candidates[1]],
-                data[candidates[2]],
-                data[candidates[3]],
+            s0, s1, s2, s3 = four_dots(
+                query, data, candidates[0], candidates[1], candidates[2], candidates[3]
             )
             out[0] = _negated_similarity(
-                np.float32(s0) * query_inv_norm * inv_norms[candidates[0]]
+                int8_similarity_dot_first(s0, query_inv_norm, inv_norms[candidates[0]])
             )
             out[1] = _negated_similarity(
-                np.float32(s1) * query_inv_norm * inv_norms[candidates[1]]
+                int8_similarity_dot_first(s1, query_inv_norm, inv_norms[candidates[1]])
             )
             out[2] = _negated_similarity(
-                np.float32(s2) * query_inv_norm * inv_norms[candidates[2]]
+                int8_similarity_dot_first(s2, query_inv_norm, inv_norms[candidates[2]])
             )
             out[3] = _negated_similarity(
-                np.float32(s3) * query_inv_norm * inv_norms[candidates[3]]
+                int8_similarity_dot_first(s3, query_inv_norm, inv_norms[candidates[3]])
             )
 
     else:
