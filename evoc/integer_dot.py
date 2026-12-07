@@ -481,6 +481,443 @@ dot_u8, dot4_u8, dot_u4, dot4_u4 = kernels_for(INTEGER_DOT_MODE)
 
 
 # --------------------------------------------------------------------------
+# Signed x signed: exact dot products of int8 data rows
+# --------------------------------------------------------------------------
+#
+# ``dot_s8(data, row, query)`` is ``sum_j data[row, j] * query[j]`` for int8
+# ``data`` (2-D, C order) and an int8 ``query`` vector (1-D, C order), with
+# ``query.shape[0]`` the row width; ``dot4_s8`` does four rows at once, sharing
+# the query loads. Rows need no padding or alignment: whole 64-byte chunks
+# first, then 16-byte chunks, then single bytes.
+#
+# The sums are exact: every product is at most 128 * 128 in magnitude, so rows
+# of up to ``MAX_S8_BYTES`` bytes cannot overflow int32. (The "vnni" family's
+# intermediate sums can wrap, but wrap-around int32 arithmetic is exact modulo
+# 2**32, so the result is still exact whenever it fits.)
+MAX_S8_BYTES = (2**31 - 1) // (128 * 128)
+
+_V32I8 = ir.VectorType(_I8, 32)
+_V8I32 = ir.VectorType(_I32, 8)
+_V16I16 = ir.VectorType(ir.IntType(16), 16)
+_V8I64 = ir.VectorType(ir.IntType(64), 8)
+
+
+def _x86_feature(name):
+    """Whether numba compiles for an x86 CPU with LLVM feature ``name``."""
+    try:
+        _, features, _ = _target_cpu()
+    except Exception:
+        return False
+    return "+" + name in features
+
+
+TARGET_HAS_AVXVNNIINT8 = _x86_feature("avxvnniint8")
+TARGET_HAS_AVX2 = _x86_feature("avx2")
+
+S8_MODES = ("vnni_int8", "vnni", "avx2", "i8mm", "dotprod", "generic")
+
+
+def _s8_modes_from_flags(vnni_int8=False, vnni=False, avx2=False, i8mm=False, dotprod=False):
+    """Signed-dot families a target with these features compiles, best first.
+    I8MM adds nothing for s8 x s8 (``sdot`` is the DotProd instruction), so
+    "i8mm" only appears as the u8 family; its CPUs use "dotprod" here."""
+    modes = []
+    if vnni_int8:
+        modes.append("vnni_int8")
+    if vnni:
+        modes.append("vnni")
+    if avx2:
+        modes.append("avx2")
+    if dotprod or i8mm:
+        modes.append("dotprod")
+    modes.append("generic")
+    return modes
+
+
+def available_s8_modes():
+    """Signed integer dot kernel families this target can compile, best first."""
+    return _s8_modes_from_flags(
+        vnni_int8=TARGET_HAS_AVXVNNIINT8,
+        vnni=TARGET_HAS_VNNI,
+        avx2=TARGET_HAS_AVX2,
+        i8mm=TARGET_HAS_I8MM,
+        dotprod=TARGET_HAS_DOTPROD,
+    )
+
+
+def _default_s8_mode():
+    """The best available signed family, or ``EVOC_INTEGER_DOT`` if set to an
+    available one ("i8mm" maps to "dotprod")."""
+    import os
+
+    requested = os.environ.get("EVOC_INTEGER_DOT", "").strip().lower()
+    if requested == "i8mm":
+        requested = "dotprod"
+    if requested in available_s8_modes():
+        return requested
+    return available_s8_modes()[0]
+
+
+# The kernel family the default dot_s8 / dot4_s8 use
+S8_DOT_MODE = _default_s8_mode()
+
+
+def _is_s8_rows(data):
+    return (
+        isinstance(data, types.Array)
+        and data.ndim == 2
+        and data.dtype == types.int8
+        and data.layout == "C"
+    )
+
+
+def _is_s8_vector(query):
+    return (
+        isinstance(query, types.Array)
+        and query.ndim == 1
+        and query.dtype == types.int8
+        and query.layout == "C"
+    )
+
+
+def _vector_pointer(context, builder, array_type, array_value):
+    array = context.make_array(array_type)(context, builder, array_value)
+    return builder.bitcast(array.data, _I8.as_pointer())
+
+
+def _sum_lanes(builder, value, vector_type):
+    reduce = cgutils.get_or_insert_function(
+        builder.module,
+        ir.FunctionType(vector_type.element, [vector_type]),
+        f"llvm.vector.reduce.add.v{vector_type.count}i{vector_type.element.width}",
+    )
+    return builder.call(reduce, [value])
+
+
+def _generic_s8_dot(builder, x, q, n_bytes):
+    """``sum(sext(x) * sext(q))`` of two ``n_bytes`` int8 vectors, as int32."""
+    wide = ir.VectorType(_I32, n_bytes)
+    return _sum_lanes(builder, builder.mul(builder.sext(x, wide), builder.sext(q, wide)), wide)
+
+
+def _emit_s8_tail(builder, row_pointers, query_pointer, start, width, totals, chunk_dot=None):
+    """Add bytes ``start:width`` of each row's dot product to ``totals``: whole
+    16-byte chunks as vectors (``chunk_dot(x, q)``, generic IR by default),
+    then single bytes."""
+    if chunk_dot is None:
+        chunk_dot = lambda x, q: _generic_s8_dot(builder, x, q, 16)
+    one = ir.Constant(width.type, 1)
+    n16 = builder.lshr(width, ir.Constant(width.type, 4))
+    slots = [cgutils.alloca_once_value(builder, total) for total in totals]
+    with cgutils.for_range_slice(
+        builder, builder.lshr(start, ir.Constant(width.type, 4)), n16, one
+    ) as (index, _):
+        offset = builder.shl(index, ir.Constant(width.type, 4))
+        q = _load(builder, query_pointer, offset, _V16I8)
+        for r, pointer in enumerate(row_pointers):
+            x = _load(builder, pointer, offset, _V16I8)
+            slot = slots[r]
+            builder.store(builder.add(builder.load(slot), chunk_dot(x, q)), slot)
+    with cgutils.for_range_slice(
+        builder, builder.shl(n16, ir.Constant(width.type, 4)), width, one
+    ) as (index, _):
+        q = builder.sext(builder.load(builder.gep(query_pointer, [index])), _I32)
+        for r, pointer in enumerate(row_pointers):
+            x = builder.sext(builder.load(builder.gep(pointer, [index])), _I32)
+            slot = slots[r]
+            builder.store(builder.add(builder.load(slot), builder.mul(x, q)), slot)
+    return [builder.load(slot) for slot in slots]
+
+
+def _emit_s8_neon(builder, row_pointers, query_pointer, width, mode):
+    """dotprod / i8mm: ``sdot`` (s8 x s8 into 4 x i32 per 16 bytes), with one
+    accumulator per row and 16-byte quarter of each 64-byte chunk."""
+    dot = cgutils.get_or_insert_function(
+        builder.module,
+        ir.FunctionType(_V4I32, [_V4I32, _V16I8, _V16I8]),
+        "llvm.aarch64.neon.sdot.v4i32.v16i8",
+    )
+    zero = ir.Constant(_V4I32, None)
+    n_rows = len(row_pointers)
+    slots = [
+        [cgutils.alloca_once_value(builder, zero) for _ in range(_NEON_LANES)]
+        for _ in range(n_rows)
+    ]
+    n_chunks = builder.lshr(width, ir.Constant(width.type, 6))
+    with cgutils.for_range(builder, n_chunks) as loop:
+        base = builder.shl(loop.index, ir.Constant(width.type, 6))
+        for lane in range(_NEON_LANES):
+            offset = builder.add(base, ir.Constant(width.type, 16 * lane))
+            q = _load(builder, query_pointer, offset, _V16I8)
+            for r in range(n_rows):
+                x = _load(builder, row_pointers[r], offset, _V16I8)
+                slot = slots[r][lane]
+                builder.store(builder.call(dot, [builder.load(slot), x, q]), slot)
+    # The 16-byte tail chunks go to lane 0 with sdot, then single bytes
+    one = ir.Constant(width.type, 1)
+    n16 = builder.lshr(width, ir.Constant(width.type, 4))
+    with cgutils.for_range_slice(
+        builder, builder.shl(n_chunks, ir.Constant(width.type, 2)), n16, one
+    ) as (index, _):
+        offset = builder.shl(index, ir.Constant(width.type, 4))
+        q = _load(builder, query_pointer, offset, _V16I8)
+        for r in range(n_rows):
+            x = _load(builder, row_pointers[r], offset, _V16I8)
+            slot = slots[r][0]
+            builder.store(builder.call(dot, [builder.load(slot), x, q]), slot)
+    totals = []
+    for r in range(n_rows):
+        value = builder.load(slots[r][0])
+        for slot in slots[r][1:]:
+            value = builder.add(value, builder.load(slot))
+        totals.append(_sum_lanes(builder, value, _V4I32))
+    return _emit_s8_tail(
+        builder, row_pointers, query_pointer, builder.shl(n16, ir.Constant(width.type, 4)),
+        width, totals,
+    )
+
+
+def _slice_mask(start, n):
+    """shufflevector mask selecting lanes ``start:start + n``."""
+    return ir.Constant(ir.VectorType(_I32, n), list(range(start, start + n)))
+
+
+def _pmaddwd_emulated(builder, a, b):
+    """Generic IR with ``vpmaddwd``'s semantics (v16i16 x v16i16 -> v8i32:
+    lane i is ``a[2i] * b[2i] + a[2i + 1] * b[2i + 1]``)."""
+    lanes = []
+    for parity in range(2):
+        mask = ir.Constant(ir.VectorType(_I32, 8), list(range(parity, 16, 2)))
+        lanes.append(
+            builder.mul(
+                builder.sext(builder.shuffle_vector(a, a, mask), _V8I32),
+                builder.sext(builder.shuffle_vector(b, b, mask), _V8I32),
+            )
+        )
+    return builder.add(lanes[0], lanes[1])
+
+
+def _emit_s8_wide(builder, row_pointers, query_pointer, width, mode):
+    """The x86 and generic families, 64-byte chunks per step:
+
+    * vnni_int8: AVX-VNNI-INT8 ``vpdpbssd`` (s8 x s8, 32 bytes per instruction);
+    * vnni: AVX-512 ``vpdpbusd`` is u8 x s8, so each data chunk has its sign
+      bits flipped (``x ^ 0x80`` read as u8 is ``x + 128``) and the sums are
+      corrected by ``128 * sum(q)``. ``sum(q)`` comes from ``vpsadbw`` of the
+      flipped query (``sum(q + 128)``), once per chunk and shared by the rows;
+    * avx2: bytes sign-extended to i16 and multiplied with ``vpmaddwd``
+      (LLVM lowers the generic IR of four rows to 32-bit multiplies);
+    * generic: ``sext(x) * sext(q)`` reduced with ``llvm.vector.reduce.add``
+      (``sdot`` on AArch64 DotProd CPUs, widening multiplies elsewhere).
+
+    "vnni_emulated" and "avx2_emulated" (tests only) emit the same algebra
+    with the x86 instructions replaced by generic IR, so it runs on any CPU.
+    """
+    n_rows = len(row_pointers)
+    n_chunks = builder.lshr(width, ir.Constant(width.type, 6))
+    vnni = mode in ("vnni", "vnni_emulated")
+    avx2 = mode in ("avx2", "avx2_emulated")
+    native = not mode.endswith("_emulated")
+    if mode == "vnni_int8":
+        accumulator_type = _V8I32
+        dpbssd = cgutils.get_or_insert_function(
+            builder.module,
+            ir.FunctionType(_V8I32, [_V8I32, _V8I32, _V8I32]),
+            "llvm.x86.avx2.vpdpbssd.256",
+        )
+    elif vnni:
+        accumulator_type = _V16I32
+        q_sum = cgutils.alloca_once_value(builder, ir.Constant(_V8I64, None))
+        flip = ir.Constant(_V64I8, [-128] * 64)
+        if native:
+            dpbusd = cgutils.get_or_insert_function(
+                builder.module,
+                ir.FunctionType(_V16I32, [_V16I32, _V16I32, _V16I32]),
+                "llvm.x86.avx512.vpdpbusd.512",
+            )
+            psadbw = cgutils.get_or_insert_function(
+                builder.module,
+                ir.FunctionType(_V8I64, [_V64I8, _V64I8]),
+                "llvm.x86.avx512.psad.bw.512",
+            )
+    elif avx2:
+        accumulator_type = _V8I32
+    else:
+        accumulator_type = _I32
+    # Every x86 family here implies AVX2: vpmaddwd for the 16-byte tail chunks
+    pmaddwd = None
+    if mode in ("vnni_int8", "vnni", "avx2"):
+        pmaddwd = cgutils.get_or_insert_function(
+            builder.module,
+            ir.FunctionType(_V8I32, [_V16I16, _V16I16]),
+            "llvm.x86.avx2.pmadd.wd",
+        )
+    slots = [
+        cgutils.alloca_once_value(builder, ir.Constant(accumulator_type, 0 if accumulator_type is _I32 else None))
+        for _ in range(n_rows)
+    ]
+
+    def madd(a, b):
+        if pmaddwd is not None:
+            return builder.call(pmaddwd, [a, b])
+        return _pmaddwd_emulated(builder, a, b)
+
+    def tail_dot(x, q):
+        product = madd(builder.sext(x, _V16I16), builder.sext(q, _V16I16))
+        return _sum_lanes(builder, product, _V8I32)
+
+    with cgutils.for_range(builder, n_chunks) as loop:
+        offset = builder.shl(loop.index, ir.Constant(width.type, 6))
+        q = _load(builder, query_pointer, offset, _V64I8)
+        if mode == "vnni_int8":
+            q_parts = [
+                builder.bitcast(builder.shuffle_vector(q, q, _slice_mask(32 * h, 32)), _V8I32)
+                for h in range(2)
+            ]
+        elif vnni:
+            q_flipped = builder.xor(q, flip)
+            if native:
+                sad = builder.call(psadbw, [q_flipped, ir.Constant(_V64I8, None)])
+            else:
+                total = _sum_lanes(builder, builder.zext(q_flipped, _V64I32), _V64I32)
+                sad = builder.insert_element(
+                    ir.Constant(_V8I64, None),
+                    builder.zext(total, ir.IntType(64)),
+                    ir.Constant(_I32, 0),
+                )
+            builder.store(builder.add(builder.load(q_sum), sad), q_sum)
+            q_words = builder.bitcast(q, _V16I32)
+        elif avx2:
+            q_wide = builder.sext(q, ir.VectorType(ir.IntType(16), 64))
+            q_parts = [
+                builder.shuffle_vector(q_wide, q_wide, _slice_mask(16 * h, 16)) for h in range(4)
+            ]
+        for r in range(n_rows):
+            x = _load(builder, row_pointers[r], offset, _V64I8)
+            slot = slots[r]
+            value = builder.load(slot)
+            if mode == "vnni_int8":
+                for h in range(2):
+                    x_part = builder.bitcast(
+                        builder.shuffle_vector(x, x, _slice_mask(32 * h, 32)), _V8I32
+                    )
+                    value = builder.call(dpbssd, [value, x_part, q_parts[h]])
+            elif vnni:
+                x_unsigned = builder.xor(x, flip)
+                if native:
+                    value = builder.call(
+                        dpbusd, [value, builder.bitcast(x_unsigned, _V16I32), q_words]
+                    )
+                else:
+                    # Lane placement does not matter: only the lane sum is used
+                    products = builder.mul(
+                        builder.zext(x_unsigned, _V64I32), builder.sext(q, _V64I32)
+                    )
+                    value = builder.add(
+                        value,
+                        builder.insert_element(
+                            ir.Constant(_V16I32, None),
+                            _sum_lanes(builder, products, _V64I32),
+                            ir.Constant(_I32, 0),
+                        ),
+                    )
+            elif avx2:
+                x_wide = builder.sext(x, ir.VectorType(ir.IntType(16), 64))
+                parts = [
+                    madd(builder.shuffle_vector(x_wide, x_wide, _slice_mask(16 * h, 16)), q_parts[h])
+                    for h in range(4)
+                ]
+                value = builder.add(
+                    value, builder.add(builder.add(parts[0], parts[1]), builder.add(parts[2], parts[3]))
+                )
+            else:
+                value = builder.add(value, _generic_s8_dot(builder, x, q, 64))
+            builder.store(value, slot)
+
+    if vnni:
+        # sum(q) over the chunks = sum(q + 128) - 128 * 64 * n_chunks; the
+        # correction is 128 * sum(q), all modulo 2**32
+        flipped_sum = builder.trunc(_sum_lanes(builder, builder.load(q_sum), _V8I64), _I32)
+        n_bytes = builder.trunc(builder.shl(n_chunks, ir.Constant(width.type, 6)), _I32)
+        q_total = builder.sub(flipped_sum, builder.shl(n_bytes, ir.Constant(_I32, 7)))
+        correction = builder.shl(q_total, ir.Constant(_I32, 7))
+    totals = []
+    for r in range(n_rows):
+        total = builder.load(slots[r])
+        if accumulator_type is not _I32:
+            total = _sum_lanes(builder, total, accumulator_type)
+        if vnni:
+            total = builder.sub(total, correction)
+        totals.append(total)
+    return _emit_s8_tail(
+        builder, row_pointers, query_pointer, builder.shl(n_chunks, ir.Constant(width.type, 6)),
+        width, totals, tail_dot if (vnni or avx2 or mode == "vnni_int8") else None,
+    )
+
+
+def emit_s8_dots(builder, row_pointers, query_pointer, width, mode):
+    """IR for ``sum_j row[j] * query[j]`` (int32) of each ``row_pointers`` row
+    (i8 pointers) against ``query_pointer``, ``width`` bytes each (an integer
+    value), with the ``mode`` kernel family."""
+    if mode in ("i8mm", "dotprod"):
+        return _emit_s8_neon(builder, row_pointers, query_pointer, width, mode)
+    return _emit_s8_wide(builder, row_pointers, query_pointer, width, mode)
+
+
+def _typer_s8(n_rows, mode):
+    def typer(typingctx, data, *rest):
+        rows, query = rest[:-1], rest[-1]
+        if len(rows) != n_rows or not _is_s8_rows(data) or not _is_s8_vector(query):
+            return None
+        if not all(isinstance(r, types.Integer) for r in rows):
+            return None
+        return_type = types.int32 if n_rows == 1 else types.UniTuple(types.int32, n_rows)
+        sig = return_type(data, *rows, query)
+
+        def codegen(context, builder, sig, args):
+            data_type, query_type = sig.args[0], sig.args[-1]
+            row_pointers = [
+                _row_pointer(context, builder, data_type, args[0], args[1 + r], sig.args[1 + r])
+                for r in range(n_rows)
+            ]
+            query_pointer = _vector_pointer(context, builder, query_type, args[-1])
+            query = context.make_array(query_type)(context, builder, args[-1])
+            width = builder.extract_value(query.shape, 0)
+            totals = emit_s8_dots(builder, row_pointers, query_pointer, width, mode)
+            if n_rows == 1:
+                return totals[0]
+            return context.make_tuple(builder, sig.return_type, totals)
+
+        return sig, codegen
+
+    return typer
+
+
+def s8_kernels_for(mode):
+    """``(dot_s8, dot4_s8)`` of one signed kernel family ("vnni_int8",
+    "vnni", "avx2", "i8mm", "dotprod" or "generic"); only families in
+    :func:`available_s8_modes` (plus "i8mm" where "dotprod" is) compile on
+    this target. The module-level kernels are those of ``S8_DOT_MODE``."""
+    if mode not in S8_MODES + ("vnni_emulated", "avx2_emulated"):
+        raise ValueError(f"unknown signed integer dot mode {mode!r}")
+
+    @intrinsic
+    def dot_s8(typingctx, data, row, query):
+        """``sum_j data[row, j] * query[j]`` as int32 (int8 data, C order)."""
+        return _typer_s8(1, mode)(typingctx, data, row, query)
+
+    @intrinsic
+    def dot4_s8(typingctx, data, row0, row1, row2, row3, query):
+        """``dot_s8`` for four rows at once (sharing the query loads)."""
+        return _typer_s8(4, mode)(typingctx, data, row0, row1, row2, row3, query)
+
+    return dot_s8, dot4_s8
+
+
+dot_s8, dot4_s8 = s8_kernels_for(S8_DOT_MODE)
+
+
+# --------------------------------------------------------------------------
 # Prefetch hints
 # --------------------------------------------------------------------------
 
