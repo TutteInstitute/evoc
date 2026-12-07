@@ -978,3 +978,38 @@ def default_prefetch_lines(data):
     if row_bytes <= 1024:
         return lines
     return 512 // CACHE_LINE_BYTES
+
+
+# --------------------------------------------------------------------------
+# Float rounding order
+# --------------------------------------------------------------------------
+
+# Register class of a float32 in inline assembly, per architecture
+_FLOAT_REGISTER = {"arm64": "w", "aarch64": "w", "x86_64": "x", "amd64": "x"}.get(
+    platform.machine().lower()
+)
+
+
+@intrinsic
+def float32_barrier(typingctx, x):
+    """``x`` unchanged, but opaque to the optimiser: fastmath reassociation
+    cannot move a multiplication across it, so ``float32_barrier(a * b) * c``
+    always rounds ``a * b`` first. (numba applies a caller's fastmath flags to
+    the code it inlines, so a callee without fastmath does not fix the order.)
+    An empty inline assembly statement that keeps ``x`` in its register; on
+    architectures without a known float register class it is a no-op."""
+    if not isinstance(x, types.Float) or x.bitwidth != 32:
+        return None
+
+    def codegen(context, builder, sig, args):
+        if _FLOAT_REGISTER is None:
+            return args[0]
+        asm = ir.InlineAsm(
+            ir.FunctionType(ir.FloatType(), [ir.FloatType()]),
+            "",
+            f"={_FLOAT_REGISTER},0",
+            side_effect=False,
+        )
+        return builder.call(asm, [args[0]])
+
+    return types.float32(x), codegen

@@ -17,6 +17,7 @@ from .common_nndescent import (
     emit_update,
     emit_sorted_update,
 )
+from .integer_dot import dot_s8, dot4_s8, float32_barrier
 from .nested_parallelism import ENABLE_NESTED_PARALLELISM
 
 # Used for a floating point "nearly zero" comparison
@@ -54,11 +55,42 @@ def fast_int_inner_product_dissimilarity(x, y):
     return -np.float32(result)
 
 
+# The int8 cosine similarity is ``dot * inv_nx * inv_ny`` in float32, and the
+# order of the two products changes the last bit. The plain int8 loops left
+# it to LLVM's fastmath reassociation, which settled on norms first in
+# ``fast_int_cosine_dissimilarity`` (and the search's single distances) and on
+# the dot first where four distances were computed at a time. The helpers
+# below fix those orders with ``float32_barrier``, so the integer dot kernels
+# left every distance, and so every graph, unchanged.
+@numba.njit(inline="always", cache=True)
+def int8_similarity_norms_first(dot, inv_nx, inv_ny):
+    """``(inv_nx * inv_ny) * dot``, in that order in any caller."""
+    return float32_barrier(np.float32(inv_nx * inv_ny)) * np.float32(dot)
+
+
+@numba.njit(inline="always", cache=True)
+def int8_similarity_dot_first(dot, inv_nx, inv_ny):
+    """``(dot * inv_nx) * inv_ny``, in that order in any caller."""
+    return float32_barrier(np.float32(np.float32(dot) * inv_nx)) * inv_ny
+
+
 @numba.njit(fastmath=True, nogil=True, inline="always", cache=True)
 def int_dot_to_cosine_dissimilarity(dot, inv_nx, inv_ny):
     """Turn an int32 inner product into the negated cosine similarity, with the
-    same convention as ``fast_cosine`` for non-positive similarities."""
-    s = np.float32(dot) * inv_nx * inv_ny
+    same convention as ``fast_cosine`` for non-positive similarities. Rounds
+    as ``int8_similarity_dot_first``."""
+    s = int8_similarity_dot_first(dot, inv_nx, inv_ny)
+    if s > 0.0:
+        return -s
+    else:
+        return -EXP_NEG_INF
+
+
+@numba.njit(fastmath=True, nogil=True, inline="always", cache=True)
+def int_dot_to_cosine_dissimilarity_norms_first(dot, inv_nx, inv_ny):
+    """``fast_int_cosine_dissimilarity`` given the int32 inner product: the
+    same value, rounded the same way (``int8_similarity_norms_first``)."""
+    s = int8_similarity_norms_first(dot, inv_nx, inv_ny)
     if s > 0.0:
         return -s
     else:
@@ -468,32 +500,70 @@ def generate_leaf_updates_int8(
     rows_per_thread = (block_size + n_threads - 1) // n_threads
 
     max_updates = updates.shape[1]
+    leaf_width = leaf_block.shape[1]
     for t in numba.prange(n_threads):
         idx = 0
+        partners = np.empty(4, dtype=np.int32)
+        partner_dists = np.empty(4, dtype=np.float32)
         for r in range(rows_per_thread):
             n = t * rows_per_thread + r
             if n >= block_size:
                 break
 
-            for i in range(leaf_block.shape[1]):
+            for i in range(leaf_width):
                 p = leaf_block[n, i]
                 if p < 0:
                     break
                 data_p = data[p]
+                inv_norm_p = inv_norms[p]
 
-                for j in range(i + 1, leaf_block.shape[1]):
-                    q = leaf_block[n, j]
-                    if q < 0:
-                        break
+                # The later points of the leaf (rows are -1 padded), four
+                # distances at a time; updates are emitted in the same order
+                # as comparing one at a time.
+                j = i + 1
+                while j < leaf_width:
+                    n_found = 0
+                    while j < leaf_width and n_found < 4:
+                        q = leaf_block[n, j]
+                        if q < 0:
+                            j = leaf_width
+                            break
+                        partners[n_found] = q
+                        n_found += 1
+                        j += 1
 
-                    d = fast_int_cosine_dissimilarity(
-                        data_p, data[q], inv_norms[p], inv_norms[q]
-                    )
-                    # One-sided where only one heap can take it (see emit_update)
-                    if idx < max_updates:
-                        idx = emit_update(
-                            updates, t, idx, p, q, d, dist_thresholds[p], dist_thresholds[q]
+                    if n_found == 4:
+                        s0, s1, s2, s3 = dot4_s8(
+                            data, partners[0], partners[1], partners[2], partners[3], data_p
                         )
+                        partner_dists[0] = int_dot_to_cosine_dissimilarity_norms_first(
+                            s0, inv_norm_p, inv_norms[partners[0]]
+                        )
+                        partner_dists[1] = int_dot_to_cosine_dissimilarity_norms_first(
+                            s1, inv_norm_p, inv_norms[partners[1]]
+                        )
+                        partner_dists[2] = int_dot_to_cosine_dissimilarity_norms_first(
+                            s2, inv_norm_p, inv_norms[partners[2]]
+                        )
+                        partner_dists[3] = int_dot_to_cosine_dissimilarity_norms_first(
+                            s3, inv_norm_p, inv_norms[partners[3]]
+                        )
+                    else:
+                        for rr in range(n_found):
+                            partner_dists[rr] = int_dot_to_cosine_dissimilarity_norms_first(
+                                dot_s8(data, partners[rr], data_p),
+                                inv_norm_p,
+                                inv_norms[partners[rr]],
+                            )
+
+                    for rr in range(n_found):
+                        q = partners[rr]
+                        # One-sided where only one heap can take it (see emit_update)
+                        if idx < max_updates:
+                            idx = emit_update(
+                                updates, t, idx, p, q, partner_dists[rr],
+                                dist_thresholds[p], dist_thresholds[q],
+                            )
 
         n_updates_per_thread[t] = idx
 
@@ -592,8 +662,8 @@ def init_random_int8(n_neighbors, data, inv_norms, heap, rng_state):
                 idx = np.abs(tau_rand_int(rng_state)) % data.shape[0]
                 if idx == i or idx in heap[0][i]:
                     continue
-                d = fast_int_cosine_dissimilarity(
-                    data[idx], data[i], inv_norms[idx], inv_norms[i]
+                d = int_dot_to_cosine_dissimilarity_norms_first(
+                    dot_s8(data, idx, data[i]), inv_norms[idx], inv_norms[i]
                 )
                 flagged_heap_push(heap[1][i], heap[0][i], heap[2][i], d, idx)
 
@@ -652,8 +722,8 @@ def generate_graph_update_array_int8(
                     if q < 0 or q == p:
                         continue
 
-                    d = fast_int_cosine_dissimilarity(
-                        data_p, data[q], inv_norms[p], inv_norms[q]
+                    d = int_dot_to_cosine_dissimilarity_norms_first(
+                        dot_s8(data, q, data_p), inv_norms[p], inv_norms[q]
                     )
                     idx = emit_update(
                         update_array, t, idx, p, q, d, dist_thresholds[p], dist_thresholds[q]
@@ -670,8 +740,8 @@ def generate_graph_update_array_int8(
                     if q < 0 or q == p:
                         continue
 
-                    d = fast_int_cosine_dissimilarity(
-                        data_p, data[q], inv_norms[p], inv_norms[q]
+                    d = int_dot_to_cosine_dissimilarity_norms_first(
+                        dot_s8(data, q, data_p), inv_norms[p], inv_norms[q]
                     )
                     idx = emit_update(
                         update_array, t, idx, p, q, d, dist_thresholds[p], dist_thresholds[q]
@@ -743,8 +813,6 @@ def generate_sorted_graph_update_array_int8(
     rows_per_thread = (block_size_candidates // n_threads) + 1
     max_updates = update_array.shape[1]
     max_updates_per_src_thread = max_updates // n_threads
-    dim = data.shape[1]
-
     for b in numba.prange(n_threads):
         for t in range(n_threads + 1):
             n_updates_per_block[b, t] = 0
@@ -785,21 +853,9 @@ def generate_sorted_graph_update_array_int8(
                             n_found += 1
 
                     if n_found == 4:
-                        y0 = data[partners[0]]
-                        y1 = data[partners[1]]
-                        y2 = data[partners[2]]
-                        y3 = data[partners[3]]
-                        s0 = np.int32(0)
-                        s1 = np.int32(0)
-                        s2 = np.int32(0)
-                        s3 = np.int32(0)
-                        for dd in range(dim):
-                            xv = np.int32(data_p[dd])
-                            s0 += xv * np.int32(y0[dd])
-                            s1 += xv * np.int32(y1[dd])
-                            s2 += xv * np.int32(y2[dd])
-                            s3 += xv * np.int32(y3[dd])
-                        # Same transform as fast_int_cosine_dissimilarity
+                        s0, s1, s2, s3 = dot4_s8(
+                            data, partners[0], partners[1], partners[2], partners[3], data_p
+                        )
                         partner_dists[0] = int_dot_to_cosine_dissimilarity(
                             s0, inv_norm_p, inv_norms[partners[0]]
                         )
@@ -814,9 +870,8 @@ def generate_sorted_graph_update_array_int8(
                         )
                     else:
                         for rr in range(n_found):
-                            partner_dists[rr] = fast_int_cosine_dissimilarity(
-                                data_p,
-                                data[partners[rr]],
+                            partner_dists[rr] = int_dot_to_cosine_dissimilarity_norms_first(
+                                dot_s8(data, partners[rr], data_p),
                                 inv_norm_p,
                                 inv_norms[partners[rr]],
                             )
