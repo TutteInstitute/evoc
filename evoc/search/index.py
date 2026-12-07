@@ -16,6 +16,7 @@ from .kernels import FLOAT32_EPS, prepare_data
 from .quantized_search import (
     QUANTIZATION_BITS,
     QUANTIZATION_MODES,
+    choose_quantization,
     encode_search_codes,
     fit_search_quantizer,
     make_quantized_search_function,
@@ -82,11 +83,15 @@ class SearchIndex:
         than one thread) and smaller batches serially.
 
     quantization : {"auto", None, "sq8", "sq4"}, default="auto"
-        "auto" is "sq8" for float data with at least
-        ``AUTO_QUANTIZATION_MIN_FEATURES`` (512) features and None (exact
-        search) otherwise: there SQ8 search at the default ``candidate_width``
-        measured more accurate (recall@10) than the exact search at its
-        default ``epsilon``, in similar or less time. Search over per-feature scalar-quantized codes of the (normalised)
+        "auto" searches codes of float data with at least
+        ``AUTO_QUANTIZATION_MIN_FEATURES`` (128) features, and searches other
+        data exactly (None): there quantized search at the default
+        ``candidate_width`` measured more accurate (recall@10) than the exact
+        search at its default ``epsilon``, in similar or less time. It uses
+        SQ4 codes when their distances to each sampled point's k-NN graph
+        neighbours are accurate enough (see
+        :func:`~evoc.search.quantized_search.choose_quantization`; the error is
+        kept as ``sq4_relative_error``), and SQ8 codes otherwise. Search over per-feature scalar-quantized codes of the (normalised)
         data, 8 or 4 bits per feature, scored with integer dot products, and
         rerank the best candidates with the exact distance (see
         :mod:`evoc.search.quantized_search`). Returned distances are exact
@@ -157,6 +162,18 @@ class SearchIndex:
         dists = np.ascontiguousarray(dists, dtype=np.float32)
         self.n_neighbors = rows.shape[1] + 1
 
+        # Quantizer (fitted in the original row order). Only the quantizer is
+        # kept (and pickled); the codes are encoded from it in _init_search.
+        self.sq4_relative_error = None
+        if self.quantization == "auto":
+            self.quantization, self._quantizer, self.sq4_relative_error = (
+                choose_quantization(data, inv_norms, rows, quantizer_seed)
+            )
+        elif self.quantization is not None:
+            self._quantizer = fit_search_quantizer(
+                data, inv_norms, QUANTIZATION_BITS[self.quantization], quantizer_seed
+            )
+
         # Search tree (built from the undiversified graph, as pynndescent does)
         if self.input_dtype == np.int8:
             # Scale in place: one n x d float32 array rather than two
@@ -205,12 +222,6 @@ class SearchIndex:
         )
         self.min_distance = np.float32(min_distance)
         self.n_graph_edges = int(indices.shape[0])
-        if self.quantization is not None:
-            # Only the quantizer is kept (and pickled); the codes are encoded
-            # from it in _init_search
-            self._quantizer = fit_search_quantizer(
-                data, inv_norms, QUANTIZATION_BITS[self.quantization], quantizer_seed
-            )
         self._init_search()
 
     def _init_search(self):
@@ -462,20 +473,22 @@ def search_options(prediction_data, data_dtype=None):
     return quantization, candidate_width
 
 
-# quantization="auto" uses SQ8 codes for float data with at least this many
-# features (where SQ8 search measured faster than exact search at equal
-# recall@10) and exact search otherwise
-AUTO_QUANTIZATION_MIN_FEATURES = 512
+# quantization="auto" searches codes of float data with at least this many
+# features (quantized search measured faster than exact search at equal
+# recall@10 from 128 features up, on sets of 50k-337k rows) and searches
+# exactly otherwise; which codes is decided from the data (choose_quantization)
+AUTO_QUANTIZATION_MIN_FEATURES = 128
 
 
 def _check_quantization(quantization, input_dtype, n_features):
-    """The quantization mode to use (None, "sq8" or "sq4"); "auto" resolves
-    with ``n_features``."""
+    """The quantization mode to use (None, "sq8" or "sq4"), or "auto" when
+    the data decides between SQ4 and SQ8 (float data with at least
+    ``AUTO_QUANTIZATION_MIN_FEATURES`` features; others search exactly)."""
     if quantization is None:
         return None
     if quantization == "auto":
         if input_dtype == np.float32 and n_features >= AUTO_QUANTIZATION_MIN_FEATURES:
-            return "sq8"
+            return "auto"
         return None
     if quantization not in QUANTIZATION_MODES:
         raise ValueError(

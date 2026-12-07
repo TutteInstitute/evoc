@@ -444,10 +444,46 @@ def test_auto_quantization_resolves_by_dtype_and_width():
     from evoc.search.index import AUTO_QUANTIZATION_MIN_FEATURES, _check_quantization
 
     wide = AUTO_QUANTIZATION_MIN_FEATURES
-    assert _check_quantization("auto", np.float32, wide) == "sq8"
+    assert _check_quantization("auto", np.float32, wide) == "auto"
     assert _check_quantization("auto", np.float32, wide - 1) is None
     assert _check_quantization("auto", np.int8, wide) is None
     assert _check_quantization("auto", np.uint8, wide) is None
     X = _as_dtype(_blobs(), "float")[:N_TRAIN]
     nn_inds, nn_dists = knn_graph(X, n_neighbors=K, random_state=0)
-    assert SearchIndex(X, nn_inds, nn_dists, quantization="auto").quantization is None
+    index = SearchIndex(X, nn_inds, nn_dists, quantization="auto")
+    assert index.quantization is None and index.sq4_relative_error is None
+
+
+@pytest.fixture(scope="module")
+def wide_blobs():
+    X, _ = make_blobs(
+        n_samples=2500, n_features=160, centers=12, cluster_std=3.0, random_state=0
+    )
+    X = X.astype(np.float32)
+    nn_inds, nn_dists = knn_graph(X, n_neighbors=K, random_state=0)
+    return X, nn_inds, nn_dists
+
+
+def test_auto_quantization_chooses_codes_by_sq4_error(wide_blobs, monkeypatch):
+    import evoc.search.quantized_search as qs
+    from evoc.search.kernels import prepare_data
+
+    X, nn_inds, nn_dists = wide_blobs
+    # Isotropic Gaussian blobs: neighbours are nearly equidistant, so 4-bit
+    # code errors are large next to their spread and auto picks SQ8
+    index = SearchIndex(X, nn_inds, nn_dists, random_state=0)
+    assert index.quantization == "sq8"
+    assert index.sq4_relative_error > qs.SQ4_MAX_RELATIVE_ERROR
+    again = SearchIndex(X, nn_inds, nn_dists, random_state=0)
+    assert again.sq4_relative_error == index.sq4_relative_error
+    # The same measure is much smaller for 8-bit codes
+    data, inv = prepare_data(X)
+    rows = np.ascontiguousarray(nn_inds[:, 1:])
+    q8 = qs.fit_search_quantizer(data, inv, 8, 0)
+    assert qs.code_relative_error(data, inv, rows, 8, q8) < index.sq4_relative_error / 4
+    # Below the threshold auto picks SQ4 (and searches it)
+    monkeypatch.setattr(qs, "SQ4_MAX_RELATIVE_ERROR", 10.0)
+    index = SearchIndex(X, nn_inds, nn_dists, random_state=0)
+    assert index.quantization == "sq4"
+    inds, dists = index.query(X[:50], 10)
+    assert np.all(inds[:, 0] == np.arange(50))

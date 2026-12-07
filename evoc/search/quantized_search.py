@@ -147,6 +147,111 @@ def encode_search_codes(data, inv_norms, bits, offsets, scales):
 
 
 # --------------------------------------------------------------------------
+# Choosing the codes ("auto")
+# --------------------------------------------------------------------------
+
+# "auto" uses SQ4 codes when their relative error on k-NN graph edges (see
+# choose_quantization) is at most this, and SQ8 codes otherwise. Measured
+# (median over 2,000 points): MNIST 0.065, CIFAR-100 CLIP 0.050, DBpedia
+# MiniLM 0.056, where SQ4 search matched or beat SQ8; Fashion-MNIST 0.17 and
+# Tabula Muris PCA-512 0.24 / 0.52, where SQ8 was faster at equal recall (and
+# SQ4 on the PCA sets could not reach SQ8's recall).
+SQ4_MAX_RELATIVE_ERROR = 0.1
+FIDELITY_SAMPLE = 2000
+
+
+@numba.njit(parallel=True, fastmath=FASTMATH_FLAGS, cache=True)
+def _edge_relative_errors(rows, codes, offsets, scales, means, bits, sample, neighbours):
+    """Per sampled point, the RMS error of its code distances to its graph
+    neighbours (each point's mean error removed: a per-query constant does not
+    change the order), relative to the spread of their exact ``1 - cos``
+    distances; NaN where the neighbours are all equally far.
+
+    ``rows`` holds the normalised float rows, ``codes`` their codes, both
+    indexed by position in ``sample`` and ``neighbours`` (positions in
+    ``rows``)."""
+    n, k = neighbours.shape
+    result = np.empty(n, dtype=np.float64)
+    for i in numba.prange(n):
+        weights = np.empty(means.shape, dtype=np.int8)
+        offset, scale = integer_dot_query(rows[sample[i]], bits, offsets, scales, means, weights)
+        errors = np.empty(k, dtype=np.float64)
+        lo = np.inf
+        hi = -np.inf
+        for j in range(k):
+            other = neighbours[i, j]
+            dot = np.float32(0.0)
+            for t in range(rows.shape[1]):
+                dot += rows[sample[i], t] * rows[other, t]
+            exact = 1.0 - dot
+            lo = min(lo, exact)
+            hi = max(hi, exact)
+            if bits == 8:
+                code = offset + scale * np.float32(dot_u8(codes, other, weights))
+            else:
+                code = offset + scale * np.float32(dot_u4(codes, other, weights))
+            errors[j] = code - exact
+        if hi - lo <= 0.0:
+            result[i] = np.nan
+            continue
+        mean = errors.mean()
+        total = 0.0
+        for j in range(k):
+            total += (errors[j] - mean) ** 2
+        result[i] = np.sqrt(total / k) / (hi - lo)
+    return result
+
+
+def code_relative_error(data, inv_norms, neighbours, bits, quantizer, seed=0):
+    """Median relative error of ``bits``-bit code distances on k-NN graph
+    edges, over a sample of ``FIDELITY_SAMPLE`` points (see
+    :func:`_edge_relative_errors`). ``neighbours`` are the k-NN graph's rows
+    (self excluded, -1 for missing)."""
+    n = data.shape[0]
+    rng = np.random.default_rng(seed)
+    sample = np.sort(rng.choice(n, min(n, FIDELITY_SAMPLE), replace=False))
+    neighbours = neighbours[sample]
+    keep = np.all(neighbours >= 0, axis=1)
+    sample, neighbours = sample[keep], neighbours[keep]
+    if sample.shape[0] == 0 or neighbours.shape[1] < 2:
+        return 0.0
+    # Encode only the points involved, renumbered
+    involved, positions = np.unique(
+        np.concatenate([sample, neighbours.ravel()]), return_inverse=True
+    )
+    rows = _normalised_rows(data, inv_norms, involved)
+    offsets, scales = quantizer
+    codes = encode_search_codes(rows, np.zeros(0, np.float32), bits, offsets, scales)
+    local_sample = positions[: sample.shape[0]].astype(np.int64)
+    local_neighbours = positions[sample.shape[0]:].reshape(neighbours.shape).astype(np.int64)
+    errors = _edge_relative_errors(
+        rows, codes.codes, offsets, scales, codes.means, bits, local_sample,
+        local_neighbours,
+    )
+    errors = errors[np.isfinite(errors)]
+    return float(np.median(errors)) if errors.shape[0] else 0.0
+
+
+def _normalised_rows(data, inv_norms, rows):
+    out = np.ascontiguousarray(data[rows], dtype=np.float32)
+    if inv_norms.shape[0] > 0:
+        out *= inv_norms[rows, None]
+    return out
+
+
+def choose_quantization(data, inv_norms, neighbours, seed=0):
+    """``(mode, quantizer, sq4_error)`` for ``quantization="auto"``: SQ4 when
+    the relative error of SQ4 code distances on the k-NN graph's edges
+    (:func:`code_relative_error`) is at most ``SQ4_MAX_RELATIVE_ERROR``, else
+    SQ8. ``quantizer`` is the chosen mode's ``(offsets, scales)``."""
+    quantizer4 = fit_search_quantizer(data, inv_norms, 4, seed)
+    error = code_relative_error(data, inv_norms, neighbours, 4, quantizer4, seed)
+    if error <= SQ4_MAX_RELATIVE_ERROR:
+        return "sq4", quantizer4, error
+    return "sq8", fit_search_quantizer(data, inv_norms, 8, seed), error
+
+
+# --------------------------------------------------------------------------
 # Code distances
 # --------------------------------------------------------------------------
 
