@@ -355,7 +355,7 @@ def knn_graph(
     n_jobs=None,
     verbose=False,
     use_sorted_updates=True,
-    progressive_build=False,
+    progressive_build="auto",
     tree_codes="auto",
 ):
     """Construct a k-nearest neighbor graph using the NN-Descent algorithm.
@@ -415,14 +415,17 @@ def knn_graph(
     use_sorted_updates : bool, default=True
         If True, uses a more efficient sorted update strategy in NN-Descent.
 
-    progressive_build : "auto", True or False, default=False
+    progressive_build : "auto", True or False, default="auto"
         For float data, run the RP-tree leaf join and the first NN-Descent
-        iterations on 8-bit scalar-quantized codes with integer dot products,
-        keeping 1.25 times as many neighbours, then re-score every neighbour
-        exactly and finish with float NN-Descent (see
+        iterations on 8-bit scalar-quantized codes with integer dot products
+        (AVX-512 VNNI, ARM I8MM or DotProd where available; see
+        ``evoc.integer_dot``), keeping 1.25 times as many neighbours, then
+        re-score every neighbour exactly and finish with float NN-Descent (see
         ``evoc.progressive_build``). The graph has exact distances. "auto"
-        does so from 512 features up. It has no effect on int8 or uint8
-        data. False gives the plain float build.
+        does so from 512 features up, where it measured faster with higher
+        recall; it uses some more memory (about two bytes per feature per
+        sample for the codes, plus wider heaps). It has no effect on int8 or
+        uint8 data. False gives the plain float build.
 
     tree_codes : "auto", True or False, default="auto"
         For float data, decide the RP-tree split sides on the same SQ8 codes

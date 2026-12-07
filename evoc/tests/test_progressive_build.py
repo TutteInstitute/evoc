@@ -57,6 +57,20 @@ def test_progressive_build_with_tiny_inputs():
     np.testing.assert_array_equal(ind, [[0, 1], [1, 0]])
 
 
+def test_progressive_build_is_the_default_for_wide_float_data(monkeypatch):
+    calls = []
+    original = kg.nn_descent_float_progressive
+
+    def recording(data, *args, **kwargs):
+        calls.append(data.shape)
+        return original(data, *args, **kwargs)
+
+    monkeypatch.setattr(kg, "nn_descent_float_progressive", recording)
+    knn_graph(_clustered(600, 600), n_neighbors=10, random_state=0)
+    knn_graph(_clustered(600, 100), n_neighbors=10, random_state=0)
+    assert calls == [(600, 600)]
+
+
 def test_progressive_build_auto_selection(monkeypatch):
     calls = []
     original = kg.nn_descent_float_progressive
@@ -106,6 +120,16 @@ def test_init_graph_path_never_uses_codes(monkeypatch):
     def fail(*args, **kwargs):
         raise AssertionError("SQ8 code path used")
 
+    # update_knn_graph (the incremental-update path) builds from an init_graph;
+    # its starting graph is a fresh (progressive) build
+    X = _clustered(1200, 640)
+    old, new = X[:1000], X[1000:]
+    nn_inds, nn_dists = knn_graph(old, n_neighbors=10, random_state=0)
+    index = SearchIndex(old, nn_inds, nn_dists, random_state=0)
+    q_inds, q_dists = index.query(new, 9, epsilon=0.2)
+    old_data, _ = prepare_data(old)
+    new_data, _ = prepare_data(new)
+
     monkeypatch.setattr(kg, "nn_descent_float_progressive", fail)
     monkeypatch.setattr(pb, "encode_sq8_build", fail)
     data = _unit(_clustered(800, 640))
@@ -117,17 +141,12 @@ def test_init_graph_path_never_uses_codes(monkeypatch):
     )
     assert np.all(ind >= 0)
 
-    # update_knn_graph (the incremental-update path) builds from an init_graph
-    X = _clustered(1200, 640)
-    old, new = X[:1000], X[1000:]
-    nn_inds, nn_dists = knn_graph(old, n_neighbors=10, random_state=0)
-    index = SearchIndex(old, nn_inds, nn_dists, random_state=0)
-    q_inds, q_dists = index.query(new, 9, epsilon=0.2)
-    old_data, _ = prepare_data(old)
-    new_data, _ = prepare_data(new)
+    # The update's own NN-descent starts from an init_graph. (With
+    # seed_new_edges it would also run a fresh, legitimately progressive,
+    # knn_graph of the new points, so that is turned off here.)
     data_all, inds, dists = update_knn_graph(
         old_data, new_data, nn_inds, nn_dists, q_inds, q_dists, np.float32,
-        np.random.RandomState(0),
+        np.random.RandomState(0), seed_new_edges=False,
     )
     assert inds.shape == (1200, 10)
 
