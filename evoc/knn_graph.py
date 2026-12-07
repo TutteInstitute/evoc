@@ -17,9 +17,57 @@ from .uint8_nndescent import (
 )
 from .int8_nndescent import make_int8_forest, nn_descent_int8, nn_descent_int8_sorted
 from .hybrid_forest import make_hybrid_leaf_array
+from ._numba_flags import FASTMATH_FLAGS
 
 INT32_MIN = np.iinfo(np.int32).min + 1
 INT32_MAX = np.iinfo(np.int32).max - 1
+
+
+# Row norms within this of 1 count as already normalised: float32 rows
+# normalised by sklearn deviate by up to ~1e-6 (at 4096 features), while
+# rows rounded through float16 deviate by ~2e-4, enough to cost graph recall.
+UNIT_NORM_TOLERANCE = 1e-5
+
+
+@numba.njit(parallel=True, fastmath=FASTMATH_FLAGS, cache=True)
+def _rows_are_unit_norm(X, tolerance, n_chunks):
+    n = X.shape[0]
+    chunk = (n + n_chunks - 1) // n_chunks
+    failed = np.zeros(n_chunks, dtype=np.uint8)
+    for c in numba.prange(n_chunks):
+        for i in range(c * chunk, min(n, (c + 1) * chunk)):
+            s = 0.0
+            for j in range(X.shape[1]):
+                s += np.float64(X[i, j]) * np.float64(X[i, j])
+            if s > 0.0 and abs(np.sqrt(s) - 1.0) > tolerance:
+                # Unnormalised data fails within a few rows of every chunk,
+                # so the check costs next to nothing when it fails.
+                failed[c] = 1
+                break
+    return failed.max() == 0
+
+
+def rows_are_unit_norm(X, tolerance=UNIT_NORM_TOLERANCE):
+    """Whether every non-zero row of the 2D float32 array ``X`` has L2 norm
+    within ``tolerance`` of 1 (a read-only parallel pass). Zero rows count as
+    normalised."""
+    if X.shape[0] == 0:
+        return True
+    return bool(_rows_are_unit_norm(X, tolerance, 4 * numba.get_num_threads()))
+
+
+@numba.njit(parallel=True, fastmath=FASTMATH_FLAGS, cache=True)
+def l2_normalize_rows_into(X, out):
+    """L2-normalise the rows of ``X`` into ``out`` (which may be ``X``), in
+    parallel. Zero rows are left as zeros."""
+    for i in numba.prange(X.shape[0]):
+        s = 0.0
+        for j in range(X.shape[1]):
+            s += np.float64(X[i, j]) * np.float64(X[i, j])
+        scale = 1.0 / np.sqrt(s) if s > 0.0 else 1.0
+        for j in range(X.shape[1]):
+            out[i, j] = X[i, j] * scale
+    return out
 
 
 # Generates a timestamp for use in logging messages when verbose=True
@@ -312,16 +360,14 @@ def knn_graph(
         _input_dtype = np.int8
         _bit_trees = False
     else:
-        norms = np.einsum("ij,ij->i", data, data)
-        np.sqrt(norms, norms)
-        norms[norms == 0.0] = 1.0
-        if np.allclose(norms, 1.0):
-            # Data is already normalized, just ensure C-contiguity and float32
-            data = np.ascontiguousarray(data, dtype=np.float32)
-        else:
-            # Efficiently create a modifiable float32 C-contiguous copy
-            data = np.array(data, dtype=np.float32, order="C", copy=True)
-            data /= norms[:, np.newaxis]
+        original = data
+        data = np.ascontiguousarray(data, dtype=np.float32)
+        if data.ndim != 2:
+            raise ValueError(f"Expected 2D data, got an array of shape {data.shape}")
+        if not rows_are_unit_norm(data):
+            # Normalise in parallel; never modify the caller's array
+            out = data if data is not original else np.empty_like(data)
+            data = l2_normalize_rows_into(data, out)
         _input_dtype = np.float32
         _bit_trees = False
 

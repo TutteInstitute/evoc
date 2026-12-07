@@ -14,8 +14,12 @@ from .common_nndescent import (
     flagged_heap_push,
     build_candidates,
     build_candidates_owner,
+    CANDIDATE_CAP_MULTIPLIER,
     apply_graph_update_array,
     apply_sorted_graph_updates,
+    apply_update_for_owner,
+    emit_update,
+    emit_sorted_update,
 )
 from .nested_parallelism import ENABLE_NESTED_PARALLELISM
 
@@ -582,12 +586,11 @@ def generate_leaf_updates_uint8(
                         break
 
                     d = fast_bit_jaccard(data_p, data[q])
-                    if d < dist_thresholds[p] or d < dist_thresholds[q]:
-                        if idx < max_updates:
-                            updates[t, idx, 0] = int32_bits_as_float32(p)
-                            updates[t, idx, 1] = int32_bits_as_float32(q)
-                            updates[t, idx, 2] = d
-                            idx += 1
+                    # One-sided where only one heap can take it (see emit_update)
+                    if idx < max_updates:
+                        idx = emit_update(
+                            updates, t, idx, p, q, d, dist_thresholds[p], dist_thresholds[q]
+                        )
 
         n_updates_per_thread[t] = idx
 
@@ -642,38 +645,20 @@ def init_rp_tree_uint8(data, current_graph, leaf_array, n_threads):
             updates, n_updates_per_thread, leaf_block, dist_thresholds, data, n_threads
         )
 
-        n_vertices = current_graph[0].shape[0]
-        vertex_block_size = n_vertices // n_threads + 1
 
         for t in numba.prange(n_threads):
-            block_start = t * vertex_block_size
-            block_end = min(block_start + vertex_block_size, n_vertices)
-
             for j in range(n_threads):
                 for k in range(n_updates_per_thread[j]):
-                    p = float32_bits_as_int32(updates[j, k, 0])
-                    q = float32_bits_as_int32(updates[j, k, 1])
-                    d = np.float32(updates[j, k, 2])
-
-                    if p == -1 or q == -1:
-                        continue
-
-                    if p >= block_start and p < block_end:
-                        flagged_heap_push(
-                            current_graph[1][p],
-                            current_graph[0][p],
-                            current_graph[2][p],
-                            d,
-                            q,
-                        )
-                    if q >= block_start and q < block_end:
-                        flagged_heap_push(
-                            current_graph[1][q],
-                            current_graph[0][q],
-                            current_graph[2][q],
-                            d,
-                            p,
-                        )
+                    apply_update_for_owner(
+                        current_graph[1],
+                        current_graph[0],
+                        current_graph[2],
+                        updates[j, k, 0],
+                        updates[j, k, 1],
+                        np.float32(updates[j, k, 2]),
+                        t,
+                        n_threads,
+                    )
 
 
 @numba.njit(
@@ -753,14 +738,12 @@ def generate_graph_update_array_uint8(
                         continue
 
                     d = fast_bit_jaccard(data_p, data[q])
-                    if d <= dist_thresholds[p] or d <= dist_thresholds[q]:
-                        update_array[t, idx, 0] = int32_bits_as_float32(p)
-                        update_array[t, idx, 1] = int32_bits_as_float32(q)
-                        update_array[t, idx, 2] = d
-                        idx += 1
-                        if idx >= update_array.shape[1]:
-                            updates_are_full = True
-                            break
+                    idx = emit_update(
+                        update_array, t, idx, p, q, d, dist_thresholds[p], dist_thresholds[q]
+                    )
+                    if idx >= update_array.shape[1]:
+                        updates_are_full = True
+                        break
 
                 if updates_are_full:
                     break
@@ -771,14 +754,12 @@ def generate_graph_update_array_uint8(
                         continue
 
                     d = fast_bit_jaccard(data_p, data[q])
-                    if d <= dist_thresholds[p] or d <= dist_thresholds[q]:
-                        update_array[t, idx, 0] = int32_bits_as_float32(p)
-                        update_array[t, idx, 1] = int32_bits_as_float32(q)
-                        update_array[t, idx, 2] = d
-                        idx += 1
-                        if idx >= update_array.shape[1]:
-                            updates_are_full = True
-                            break
+                    idx = emit_update(
+                        update_array, t, idx, p, q, d, dist_thresholds[p], dist_thresholds[q]
+                    )
+                    if idx >= update_array.shape[1]:
+                        updates_are_full = True
+                        break
 
                 if updates_are_full:
                     break
@@ -802,14 +783,10 @@ def generate_graph_update_array_uint8(
     locals={
         "data_p": numba.types.Array(numba.types.uint8, 1, "C", readonly=True),
         "dist_thresh_p": numba.float32,
-        "dist_thresh_q": numba.float32,
         "p": numba.int32,
         "q": numba.int32,
         "d": numba.float32,
         "max_updates": numba.intp,
-        "max_threshold": numba.float32,
-        "p_block": numba.int32,
-        "q_block": numba.int32,
     },
     parallel=True,
     cache=True,
@@ -824,13 +801,14 @@ def generate_sorted_graph_update_array_uint8(
     data,
     n_threads,
 ):
-    """Generate graph updates pre-sorted by target block.
+    """Generate graph updates pre-sorted by the thread that will apply them.
 
-    Updates are bucketed by their target vertex block so that
-    apply_sorted_graph_updates can process each bucket with perfect data
-    locality. Each update (p, q, d) is placed in both p's bucket and q's bucket
-    (if different). update_array has shape (n_threads, max_updates_per_block, 3);
-    each source thread writes its own segment of every bucket.
+    Updates are bucketed by the thread owning their target vertex (see
+    vertex_owner) so that apply_sorted_graph_updates can process each bucket
+    with perfect data locality. Each update (p, q, d) is placed in the buckets
+    of the endpoints whose heaps can take it (see emit_sorted_update).
+    update_array has shape (n_threads, max_updates_per_block, 3); each source
+    thread writes its own segment of every bucket.
 
     Each new candidate p is compared with the later new candidates and then the
     old candidates, in that order. (For bit-packed data, fast_bit_jaccard's
@@ -841,8 +819,6 @@ def generate_sorted_graph_update_array_uint8(
     max_new_candidates = new_candidate_block.shape[1]
     max_old_candidates = old_candidate_block.shape[1]
     rows_per_thread = (block_size_candidates // n_threads) + 1
-    n_vertices = data.shape[0]
-    vertex_block_size = n_vertices // n_threads + 1
     max_updates = update_array.shape[1]
     max_updates_per_src_thread = max_updates // n_threads
     dim = data.shape[1]
@@ -868,9 +844,6 @@ def generate_sorted_graph_update_array_uint8(
 
                 data_p = data[p]
                 dist_thresh_p = dist_thresholds[p]
-                p_block = p // vertex_block_size
-                if p_block >= n_threads:
-                    p_block = n_threads - 1
 
                 # Partners: later new candidates, then old candidates
                 n_new_after = max_new_candidates - j - 1
@@ -894,31 +867,18 @@ def generate_sorted_graph_update_array_uint8(
                     for rr in range(n_found):
                         q = partners[rr]
                         d = partner_dists[rr]
-                        dist_thresh_q = dist_thresholds[q]
-                        max_threshold = max(dist_thresh_p, dist_thresh_q)
-
-                        if d <= max_threshold:
-                            q_block = q // vertex_block_size
-                            if q_block >= n_threads:
-                                q_block = n_threads - 1
-
-                            bucket_idx = local_counts[p_block]
-                            write_idx = t * max_updates_per_src_thread + bucket_idx
-                            if bucket_idx < max_updates_per_src_thread:
-                                update_array[p_block, write_idx, 0] = int32_bits_as_float32(p)
-                                update_array[p_block, write_idx, 1] = int32_bits_as_float32(q)
-                                update_array[p_block, write_idx, 2] = d
-                                local_counts[p_block] += 1
-
-                            # If q is in a different block, also place in q's bucket
-                            if q_block != p_block:
-                                bucket_idx = local_counts[q_block]
-                                write_idx = t * max_updates_per_src_thread + bucket_idx
-                                if bucket_idx < max_updates_per_src_thread:
-                                    update_array[q_block, write_idx, 0] = int32_bits_as_float32(p)
-                                    update_array[q_block, write_idx, 1] = int32_bits_as_float32(q)
-                                    update_array[q_block, write_idx, 2] = d
-                                    local_counts[q_block] += 1
+                        emit_sorted_update(
+                            update_array,
+                            local_counts,
+                            t,
+                            max_updates_per_src_thread,
+                            p,
+                            q,
+                            d,
+                            dist_thresh_p,
+                            dist_thresholds[q],
+                            n_threads,
+                        )
 
         # Record total updates generated by this thread for each bucket
         for b in range(n_threads):
@@ -1019,6 +979,8 @@ def nn_descent_uint8(
             reverse_dst,
             reverse_src,
             bucket_bounds,
+            CANDIDATE_CAP_MULTIPLIER * max_candidates,
+            np.int64(n + 1) * np.int64(7919) + rng_state[0],
         )
 
         c = 0
@@ -1091,7 +1053,7 @@ def nn_descent_uint8_sorted(
     """
     Perform approximate nearest neighbor descent algorithm using uint8 data.
 
-    This version uses pre-sorted updates bucketed by target block for potentially
+    This version uses pre-sorted updates bucketed by owning thread for potentially
     better performance when n_threads is large.
 
     Parameters:
@@ -1172,6 +1134,8 @@ def nn_descent_uint8_sorted(
             reverse_dst,
             reverse_src,
             bucket_bounds,
+            CANDIDATE_CAP_MULTIPLIER * max_candidates,
+            np.int64(n + 1) * np.int64(7919) + rng_state[0],
         )
 
         c = 0
