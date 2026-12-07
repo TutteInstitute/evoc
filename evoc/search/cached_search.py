@@ -10,8 +10,8 @@ https://github.com/lmcinnes/pynndescent). The design is the same:
   disk, so building an index compiles nothing after the first-ever use;
 * queries call the compiled entry point for the one exact signature directly,
   skipping the dispatcher's per-call type resolution;
-* the seed heap is pushed to directly rather than through a helper, which
-  would add reference counting to every push.
+* the seed (frontier) heap is a pair of arrays rather than a list of tuples,
+  so pushes and pops involve no reference counting.
 
 Differences from pynndescent:
 
@@ -24,7 +24,6 @@ Differences from pynndescent:
   uint8 for bit-packed data) and their inverse norms (int8 only).
 """
 import functools
-import heapq
 
 import numba
 import numpy as np
@@ -111,6 +110,77 @@ def _tree_leaf(point, tree_hyperplanes, tree_offsets, tree_children, rng_state):
     return -tree_children[node, 0], -tree_children[node, 1]
 
 
+# The seed (frontier) min-heap is held in a pair of arrays, ordered by
+# (distance, index) as heapq orders tuples, so the search visits vertices in
+# the same order heapq would; it avoids the reflected list's per-item overhead.
+SEED_CAPACITY = 1024
+
+
+@numba.njit(inline="always")
+def _seed_push(seed_d, seed_i, n_seeds, d, candidate):
+    """Push (d, candidate) onto the heap ``seed_d/seed_i[:n_seeds]``; return its size."""
+    j = n_seeds
+    while j > 0:
+        parent = (j - 1) >> 1
+        parent_d = seed_d[parent]
+        if parent_d < d or (parent_d == d and seed_i[parent] < candidate):
+            break
+        seed_d[j] = parent_d
+        seed_i[j] = seed_i[parent]
+        j = parent
+    seed_d[j] = d
+    seed_i[j] = candidate
+    return n_seeds + 1
+
+
+@numba.njit(inline="always")
+def _seed_pop(seed_d, seed_i, n_seeds):
+    """Remove the heap's root; return its new size.
+
+    As heapq does, the hole left at the root moves down to a leaf along the
+    smaller children, and the last entry is then sifted up from there.
+    """
+    n_seeds -= 1
+    d = seed_d[n_seeds]
+    candidate = seed_i[n_seeds]
+    j = 0
+    child = 1
+    while child < n_seeds:
+        right = child + 1
+        if right < n_seeds and (
+            seed_d[right] < seed_d[child]
+            or (seed_d[right] == seed_d[child] and seed_i[right] < seed_i[child])
+        ):
+            child = right
+        seed_d[j] = seed_d[child]
+        seed_i[j] = seed_i[child]
+        j = child
+        child = 2 * j + 1
+    while j > 0:
+        parent = (j - 1) >> 1
+        parent_d = seed_d[parent]
+        if parent_d < d or (parent_d == d and seed_i[parent] < candidate):
+            break
+        seed_d[j] = parent_d
+        seed_i[j] = seed_i[parent]
+        j = parent
+    seed_d[j] = d
+    seed_i[j] = candidate
+    return n_seeds
+
+
+@numba.njit(cache=True)
+def _grow_seeds(seed_d, seed_i, n_seeds, needed):
+    capacity = seed_d.shape[0]
+    while capacity < needed:
+        capacity *= 2
+    new_d = np.empty(capacity, dtype=np.float32)
+    new_i = np.empty(capacity, dtype=np.int32)
+    new_d[:n_seeds] = seed_d[:n_seeds]
+    new_i[:n_seeds] = seed_i[:n_seeds]
+    return new_d, new_i
+
+
 @numba.njit(inline="always", fastmath=FASTMATH_FLAGS)
 def _distance_bound(heap_priorities, heap_indices, epsilon, min_distance):
     """Search bound ``top + epsilon * (top - min_distance)``.
@@ -157,9 +227,9 @@ def _search_one(
     n_neighbors,
     min_distance,
 ):
-    # seed_set is pushed to directly throughout: passing the list to a helper
-    # (even an inlined one) adds reference counting to every push.
-    seed_set = [(np.float32(np.inf), np.int32(-1)) for j in range(0)]
+    seed_d = np.empty(SEED_CAPACITY, dtype=np.float32)
+    seed_i = np.empty(SEED_CAPACITY, dtype=np.int32)
+    n_seeds = 0
 
     # Initialise from the search tree leaf containing the query
     n_initial_points = 0
@@ -173,7 +243,9 @@ def _search_one(
                 distance_to(current_query, query_inv_norm, data, inv_norms, candidate)
             )
             simple_heap_push(heap_priorities, heap_indices, d, candidate)
-            heapq.heappush(seed_set, (d, candidate))
+            if n_seeds == seed_d.shape[0]:
+                seed_d, seed_i = _grow_seeds(seed_d, seed_i, n_seeds, n_seeds + 1)
+            n_seeds = _seed_push(seed_d, seed_i, n_seeds, d, candidate)
             n_initial_points += 1
 
     # Random samples if needed
@@ -188,24 +260,35 @@ def _search_one(
                     )
                 )
                 simple_heap_push(heap_priorities, heap_indices, d, candidate)
-                heapq.heappush(seed_set, (d, candidate))
+                if n_seeds == seed_d.shape[0]:
+                    seed_d, seed_i = _grow_seeds(seed_d, seed_i, n_seeds, n_seeds + 1)
+                n_seeds = _seed_push(seed_d, seed_i, n_seeds, d, candidate)
 
-    if len(seed_set) == 0:
+    if n_seeds == 0:
         return
 
     # Graph search
     distance_bound = _distance_bound(
         heap_priorities, heap_indices, epsilon, min_distance
     )
-    d_vertex, vertex = heapq.heappop(seed_set)
+    d_vertex = seed_d[0]
+    vertex = seed_i[0]
+    n_seeds = _seed_pop(seed_d, seed_i, n_seeds)
     pending = np.empty(4, dtype=np.int32)
     pending_d = np.empty(4, dtype=np.float32)
 
     while d_vertex < distance_bound:
+        row_start = indptr[vertex]
+        row_end = indptr[vertex + 1]
+        # Every neighbour may be pushed: make room first
+        if n_seeds + (row_end - row_start) > seed_d.shape[0]:
+            seed_d, seed_i = _grow_seeds(
+                seed_d, seed_i, n_seeds, n_seeds + (row_end - row_start)
+            )
         # Unvisited neighbours are compared four at a time and then considered
         # in their original order, so the search path is unchanged.
         n_pending = 0
-        for j in range(indptr[vertex], indptr[vertex + 1]):
+        for j in range(row_start, row_end):
             candidate = indices[j]
             if check_and_mark_visited(visited, candidate) == 0:
                 pending[n_pending] = candidate
@@ -221,7 +304,9 @@ def _search_one(
                             simple_heap_push(
                                 heap_priorities, heap_indices, d, pending[r]
                             )
-                            heapq.heappush(seed_set, (d, pending[r]))
+                            n_seeds = _seed_push(
+                                seed_d, seed_i, n_seeds, d, pending[r]
+                            )
                             distance_bound = _distance_bound(
                                 heap_priorities, heap_indices, epsilon, min_distance
                             )
@@ -232,14 +317,16 @@ def _search_one(
             )
             if d < distance_bound:
                 simple_heap_push(heap_priorities, heap_indices, d, pending[r])
-                heapq.heappush(seed_set, (d, pending[r]))
+                n_seeds = _seed_push(seed_d, seed_i, n_seeds, d, pending[r])
                 distance_bound = _distance_bound(
                     heap_priorities, heap_indices, epsilon, min_distance
                 )
 
-        if len(seed_set) == 0:
+        if n_seeds == 0:
             break
-        d_vertex, vertex = heapq.heappop(seed_set)
+        d_vertex = seed_d[0]
+        vertex = seed_i[0]
+        n_seeds = _seed_pop(seed_d, seed_i, n_seeds)
 
 
 @numba.njit(inline="always")

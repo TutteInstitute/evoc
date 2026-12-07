@@ -246,3 +246,56 @@ def test_epsilon_zero_finds_k_neighbours(fitted):
         inds, dists = index.query(test[:50], k, epsilon=0.0, parallel=parallel)
         assert np.all(inds >= 0)
         assert np.all(np.isfinite(dists))
+
+
+def test_seed_heap_matches_heapq():
+    # The array frontier heap must pop in exactly heapq's (distance, index)
+    # order, ties included, or the search path would change.
+    import heapq
+
+    import numba
+
+    from evoc.search.cached_search import _grow_seeds, _seed_pop, _seed_push
+
+    @numba.njit
+    def run(ds, ids, pops):
+        seed_d = np.empty(4, dtype=np.float32)
+        seed_i = np.empty(4, dtype=np.int32)
+        n = 0
+        out_d = np.empty(pops.shape[0], dtype=np.float32)
+        out_i = np.empty(pops.shape[0], dtype=np.int32)
+        n_out = 0
+        for t in range(ds.shape[0]):
+            if n == seed_d.shape[0]:
+                seed_d, seed_i = _grow_seeds(seed_d, seed_i, n, n + 1)
+            n = _seed_push(seed_d, seed_i, n, ds[t], ids[t])
+            for _ in range(pops[t]):
+                if n > 0:
+                    out_d[n_out] = seed_d[0]
+                    out_i[n_out] = seed_i[0]
+                    n_out += 1
+                    n = _seed_pop(seed_d, seed_i, n)
+        while n > 0:
+            out_d[n_out] = seed_d[0]
+            out_i[n_out] = seed_i[0]
+            n_out += 1
+            n = _seed_pop(seed_d, seed_i, n)
+        return out_d[:n_out], out_i[:n_out]
+
+    rng = np.random.default_rng(0)
+    n = 3000
+    ds = rng.integers(0, 50, n).astype(np.float32)  # many ties
+    ids = rng.integers(0, 500, n).astype(np.int32)
+    pops = rng.integers(0, 2, n).astype(np.int64)
+    got_d, got_i = run(ds, ids, np.minimum(pops, 1))
+    heap = []
+    expected = []
+    for t in range(n):
+        heapq.heappush(heap, (ds[t], ids[t]))
+        for _ in range(min(pops[t], 1)):
+            if heap:
+                expected.append(heapq.heappop(heap))
+    while heap:
+        expected.append(heapq.heappop(heap))
+    assert np.array_equal(got_d, np.array([e[0] for e in expected], np.float32))
+    assert np.array_equal(got_i, np.array([e[1] for e in expected], np.int32))
