@@ -356,3 +356,14 @@ def test_evoc_rejects_unknown_node_embedding_kwds(blobs):
     X, _ = blobs
     with pytest.raises(ValueError, match="node_embedding_kwds"):
         EVoC(node_embedding_kwds={"n_epochs": 5}).fit(X[:300])
+
+
+def test_dynamic_scheduling_matches_static(graph, init, monkeypatch):
+    # Adam epochs schedule rows dynamically over the workers; the result must
+    # equal the static prange split
+    import evoc.node_embedding as ne
+
+    kwargs = dict(optimizer="adam", gradient_cap="tanh", repulsion_strength=4.0)
+    dynamic = embed(graph, init, **kwargs)
+    monkeypatch.setattr(ne, "DYNAMIC_SCHEDULING", False)
+    np.testing.assert_array_equal(dynamic, embed(graph, init, **kwargs))

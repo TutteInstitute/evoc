@@ -112,9 +112,18 @@ To reproduce results from EVoC versions before the Adam layout became the defaul
 ``n_epochs=50``, ``node_embedding_kwds={"optimizer": None, "gradient_cap": "clip",
 "repulsion_strength": 1.0}`` and ``persistence_weighting="distance"``.
 
-**node_embedding_init** : {'label_prop', None}, default='label_prop'
-   Initialization method for the node embedding. 'label_prop' uses label propagation for initialization, 
-   None uses random initialization.
+**node_embedding_init** : {'label_prop', 'recursive', None}, default='label_prop'
+   Initialization method for the node embedding. 'label_prop' uses label propagation for initialization,
+   'recursive' uses UMAP's recursive label-propagation initialization (gradual coarsening from graph hubs,
+   a PCA anchor of a data sample, and Adam layouts of the coarse levels), and None uses random
+   initialization. With ``node_embedding_init_kwds={"coarsening_ratio": 2}`` the recursive initialization
+   gives somewhat more consistent clusterings across seeds on some data, at a few times the
+   initialization cost.
+
+**node_embedding_init_kwds** : dict, optional
+   Options for the recursive initialization, such as ``coarsening_ratio``, ``base_init_threshold``,
+   ``first_level`` ('gradual' or 'sqrt') and ``n_embedding_epochs``; see
+   :func:`evoc.recursive_init.recursive_init`.
 
 **n_label_prop_iter** : int, default=20
    Number of label propagation iterations when using 'label_prop' initialization.

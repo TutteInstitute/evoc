@@ -1,5 +1,8 @@
 import numpy as np
 import numba
+from numba import types
+from numba.core import cgutils
+from numba.extending import intrinsic
 
 from ._numba_flags import FASTMATH_FLAGS
 
@@ -237,6 +240,34 @@ def node_embedding_epoch_repr(
                 embedding[from_node, d] += updates[from_node, d]
 
 
+@intrinsic
+def _atomic_fetch_add(typingctx, counter, value):
+    """Atomically add ``value`` to ``counter[0]`` and return its old value
+    (UMAP 4bb3590)."""
+    if not (
+        isinstance(counter, types.Array)
+        and counter.ndim == 1
+        and counter.dtype == types.int64
+    ):
+        return None
+    signature = types.int64(counter, types.int64)
+
+    def codegen(context, builder, sig, args):
+        array = context.make_array(sig.args[0])(context, builder, args[0])
+        pointer = cgutils.get_item_pointer(
+            context, builder, sig.args[0], array, [context.get_constant(types.intp, 0)]
+        )
+        return builder.atomic_rmw("add", pointer, args[1], "monotonic")
+
+    return signature, codegen
+
+
+# Rows per dynamically scheduled chunk of a single-block epoch, and whether
+# single-block (Adam) epochs use dynamic scheduling
+SOURCE_CHUNK = 64
+DYNAMIC_SCHEDULING = True
+
+
 # ---------------------------------------------------------------------------
 # Optional layout machinery ported from UMAP 0.6 / master: Adam, a tanh soft
 # cap on the repulsive gradient, radial lookup tables and hard-negative mining.
@@ -395,6 +426,8 @@ def layout_epoch(
     use_repulsion_table,
     attraction_table,
     use_attraction_table,
+    attraction_scale,
+    n_workers,
 ):
     """One epoch of EVoC's layout with the optional UMAP 0.6 features.
 
@@ -407,104 +440,214 @@ def layout_epoch(
     window of ``negative_selection_range`` rows of ``to_node_order`` around the
     row's rank ``source_ranks[row]`` (the whole of ``to_node_order`` when the
     range is n), and their repulsion is multiplied by ``negative_sample_scale``.
+    With a single block and ``n_workers`` > 1, rows are scheduled dynamically
+    over ``n_workers`` workers; the result does not depend on the order.
     """
     n_vertices = embedding.shape[0]
     dim = embedding.shape[1]
     hard_negatives = negative_selection_range < n_vertices
     for block_start in range(0, n_vertices, block_size):
         block_end = min(block_start + block_size, n_vertices)
-        for node_idx in numba.prange(block_start, block_end):
-            from_node = node_order[node_idx]
-            current = embedding[from_node]
-            range_start = 0
-            if hard_negatives:
-                range_start = get_range_limits(
-                    source_ranks[from_node], negative_selection_range, n_vertices
-                )
-
-            for raw_index in range(csr_indptr[from_node], csr_indptr[from_node + 1]):
-                if epoch_of_next_sample[raw_index] <= n:
-                    to_node = csr_indices[raw_index]
-                    other = embedding[to_node]
-
-                    dist_squared = rdist(current, other)
-
-                    if dist_squared > 0.0:
-                        grad_coeff = -1.0
-                        if use_attraction_table:
-                            grad_coeff = radial_lookup(dist_squared, attraction_table)
-                        if grad_coeff < 0.0:
-                            grad_coeff = attraction_coefficient(dist_squared, noise_level)
-                        else:
-                            grad_coeff = -grad_coeff
-                        for d in range(dim):
-                            updates[from_node, d] += (
-                                grad_coeff * (current[d] - other[d]) * alpha
+        if block_size >= n_vertices and n_workers > 1:
+            # One block: the gradient pass only reads the embedding and each
+            # row writes only its own update and edge counters, so rows can
+            # be visited in any order. Workers claim chunks of rows from a
+            # shared counter (dynamic scheduling, UMAP 4bb3590), so faster and
+            # slower cores stay busy until the epoch ends.
+            next_chunk = np.zeros(1, dtype=np.int64)
+            for worker in numba.prange(n_workers):
+                while True:
+                    chunk_start = _atomic_fetch_add(next_chunk, SOURCE_CHUNK)
+                    if chunk_start >= n_vertices:
+                        break
+                    chunk_end = min(chunk_start + SOURCE_CHUNK, n_vertices)
+                    for node_idx in range(chunk_start, chunk_end):
+                        from_node = node_order[node_idx]
+                        current = embedding[from_node]
+                        range_start = 0
+                        if hard_negatives:
+                            range_start = get_range_limits(
+                                source_ranks[from_node], negative_selection_range, n_vertices
                             )
 
-                    epoch_of_next_sample[raw_index] += epochs_per_sample[raw_index]
+                        for raw_index in range(csr_indptr[from_node], csr_indptr[from_node + 1]):
+                            if epoch_of_next_sample[raw_index] <= n:
+                                to_node = csr_indices[raw_index]
+                                other = embedding[to_node]
 
-                    n_neg_samples = int(
-                        (n - epoch_of_next_negative_sample[raw_index])
-                        / epochs_per_negative_sample[raw_index]
+                                dist_squared = rdist(current, other)
+
+                                if dist_squared > 0.0:
+                                    grad_coeff = -1.0
+                                    if use_attraction_table:
+                                        grad_coeff = radial_lookup(dist_squared, attraction_table)
+                                    if grad_coeff < 0.0:
+                                        grad_coeff = attraction_coefficient(dist_squared, noise_level)
+                                    else:
+                                        grad_coeff = -grad_coeff
+                                    grad_coeff *= attraction_scale
+                                    for d in range(dim):
+                                        updates[from_node, d] += (
+                                            grad_coeff * (current[d] - other[d]) * alpha
+                                        )
+
+                                epoch_of_next_sample[raw_index] += epochs_per_sample[raw_index]
+
+                                n_neg_samples = int(
+                                    (n - epoch_of_next_negative_sample[raw_index])
+                                    / epochs_per_negative_sample[raw_index]
+                                )
+
+                                for p in range(n_neg_samples):
+                                    selection = (
+                                        np.uint64(edge_ids[raw_index])
+                                        * np.uint64(n + p + 1)
+                                        * np.uint64(rng_state)
+                                    ) % np.uint64(negative_selection_range)
+                                    to_node = to_node_order[range_start + np.intp(selection)]
+                                    if exclude_graph_neighbors:
+                                        if to_node == from_node:
+                                            continue
+                                        edge_start = exclusion_indptr[from_node]
+                                        edge_end = exclusion_indptr[from_node + 1]
+                                        position = np.searchsorted(
+                                            exclusion_indices[edge_start:edge_end], to_node
+                                        )
+                                        if (
+                                            position < edge_end - edge_start
+                                            and exclusion_indices[edge_start + position] == to_node
+                                        ):
+                                            continue
+                                    other = embedding[to_node]
+
+                                    dist_squared = rdist(current, other)
+
+                                    if tanh_cap:
+                                        if dist_squared > 0.0:
+                                            grad_coeff = -1.0
+                                            if use_repulsion_table:
+                                                grad_coeff = radial_lookup(
+                                                    dist_squared, repulsion_table
+                                                )
+                                            if grad_coeff < 0.0:
+                                                grad_coeff = tanh_repulsion_coefficient(
+                                                    dist_squared, gamma, negative_sample_scale
+                                                )
+                                            for d in range(dim):
+                                                updates[from_node, d] += (
+                                                    grad_coeff * (current[d] - other[d]) * alpha
+                                                )
+                                    elif dist_squared > 1e-2:
+                                        grad_coeff = (
+                                            negative_sample_scale
+                                            * gamma
+                                            * 4.0
+                                            / ((1.0 + 0.25 * dist_squared) * dist_squared)
+                                        )
+                                        if grad_coeff > 0.0:
+                                            for d in range(dim):
+                                                updates[from_node, d] += (
+                                                    clip(grad_coeff * (current[d] - other[d]), -4, 4)
+                                                    * alpha
+                                                )
+
+                                epoch_of_next_negative_sample[raw_index] += (
+                                    n_neg_samples * epochs_per_negative_sample[raw_index]
+                                )
+        else:
+            for node_idx in numba.prange(block_start, block_end):
+                from_node = node_order[node_idx]
+                current = embedding[from_node]
+                range_start = 0
+                if hard_negatives:
+                    range_start = get_range_limits(
+                        source_ranks[from_node], negative_selection_range, n_vertices
                     )
 
-                    for p in range(n_neg_samples):
-                        selection = (
-                            np.uint64(edge_ids[raw_index])
-                            * np.uint64(n + p + 1)
-                            * np.uint64(rng_state)
-                        ) % np.uint64(negative_selection_range)
-                        to_node = to_node_order[range_start + np.intp(selection)]
-                        if exclude_graph_neighbors:
-                            if to_node == from_node:
-                                continue
-                            edge_start = exclusion_indptr[from_node]
-                            edge_end = exclusion_indptr[from_node + 1]
-                            position = np.searchsorted(
-                                exclusion_indices[edge_start:edge_end], to_node
-                            )
-                            if (
-                                position < edge_end - edge_start
-                                and exclusion_indices[edge_start + position] == to_node
-                            ):
-                                continue
+                for raw_index in range(csr_indptr[from_node], csr_indptr[from_node + 1]):
+                    if epoch_of_next_sample[raw_index] <= n:
+                        to_node = csr_indices[raw_index]
                         other = embedding[to_node]
 
                         dist_squared = rdist(current, other)
 
-                        if tanh_cap:
-                            if dist_squared > 0.0:
-                                grad_coeff = -1.0
-                                if use_repulsion_table:
-                                    grad_coeff = radial_lookup(
-                                        dist_squared, repulsion_table
-                                    )
-                                if grad_coeff < 0.0:
-                                    grad_coeff = tanh_repulsion_coefficient(
-                                        dist_squared, gamma, negative_sample_scale
-                                    )
-                                for d in range(dim):
-                                    updates[from_node, d] += (
-                                        grad_coeff * (current[d] - other[d]) * alpha
-                                    )
-                        elif dist_squared > 1e-2:
-                            grad_coeff = (
-                                negative_sample_scale
-                                * gamma
-                                * 4.0
-                                / ((1.0 + 0.25 * dist_squared) * dist_squared)
-                            )
-                            if grad_coeff > 0.0:
-                                for d in range(dim):
-                                    updates[from_node, d] += (
-                                        clip(grad_coeff * (current[d] - other[d]), -4, 4)
-                                        * alpha
-                                    )
+                        if dist_squared > 0.0:
+                            grad_coeff = -1.0
+                            if use_attraction_table:
+                                grad_coeff = radial_lookup(dist_squared, attraction_table)
+                            if grad_coeff < 0.0:
+                                grad_coeff = attraction_coefficient(dist_squared, noise_level)
+                            else:
+                                grad_coeff = -grad_coeff
+                            grad_coeff *= attraction_scale
+                            for d in range(dim):
+                                updates[from_node, d] += (
+                                    grad_coeff * (current[d] - other[d]) * alpha
+                                )
 
-                    epoch_of_next_negative_sample[raw_index] += (
-                        n_neg_samples * epochs_per_negative_sample[raw_index]
-                    )
+                        epoch_of_next_sample[raw_index] += epochs_per_sample[raw_index]
+
+                        n_neg_samples = int(
+                            (n - epoch_of_next_negative_sample[raw_index])
+                            / epochs_per_negative_sample[raw_index]
+                        )
+
+                        for p in range(n_neg_samples):
+                            selection = (
+                                np.uint64(edge_ids[raw_index])
+                                * np.uint64(n + p + 1)
+                                * np.uint64(rng_state)
+                            ) % np.uint64(negative_selection_range)
+                            to_node = to_node_order[range_start + np.intp(selection)]
+                            if exclude_graph_neighbors:
+                                if to_node == from_node:
+                                    continue
+                                edge_start = exclusion_indptr[from_node]
+                                edge_end = exclusion_indptr[from_node + 1]
+                                position = np.searchsorted(
+                                    exclusion_indices[edge_start:edge_end], to_node
+                                )
+                                if (
+                                    position < edge_end - edge_start
+                                    and exclusion_indices[edge_start + position] == to_node
+                                ):
+                                    continue
+                            other = embedding[to_node]
+
+                            dist_squared = rdist(current, other)
+
+                            if tanh_cap:
+                                if dist_squared > 0.0:
+                                    grad_coeff = -1.0
+                                    if use_repulsion_table:
+                                        grad_coeff = radial_lookup(
+                                            dist_squared, repulsion_table
+                                        )
+                                    if grad_coeff < 0.0:
+                                        grad_coeff = tanh_repulsion_coefficient(
+                                            dist_squared, gamma, negative_sample_scale
+                                        )
+                                    for d in range(dim):
+                                        updates[from_node, d] += (
+                                            grad_coeff * (current[d] - other[d]) * alpha
+                                        )
+                            elif dist_squared > 1e-2:
+                                grad_coeff = (
+                                    negative_sample_scale
+                                    * gamma
+                                    * 4.0
+                                    / ((1.0 + 0.25 * dist_squared) * dist_squared)
+                                )
+                                if grad_coeff > 0.0:
+                                    for d in range(dim):
+                                        updates[from_node, d] += (
+                                            clip(grad_coeff * (current[d] - other[d]), -4, 4)
+                                            * alpha
+                                        )
+
+                        epoch_of_next_negative_sample[raw_index] += (
+                            n_neg_samples * epochs_per_negative_sample[raw_index]
+                        )
 
         if apply_updates:
             for node_idx in numba.prange(block_start, block_end):
@@ -703,17 +846,17 @@ def sample_negative_force_ratio(
     return float(np.exp(np.mean(np.clip(log_ratios, lower, upper))))
 
 
-def adam_alpha_schedule(n_epochs, adam_alpha=1.0, good_initialization=True):
-    """UMAP 0.6's Adam learning-rate schedule (with initial_alpha = 1) times
-    ``adam_alpha``: a short quadratic warm-up from 0.5 (good initialization)
-    or 2.0 down to 0.1, then a linear decay from 0.2 to 0.05. With 50 epochs
-    and a good initialization the warm-up is 6 epochs."""
+def _umap_adam_alpha_schedule(n_epochs, initial_alpha=1.0, good_initialization=True):
+    """UMAP 0.6's Adam learning-rate schedule: a quadratic warm-up from
+    ``0.5 * initial_alpha`` (good initialization, n_epochs / 8 epochs) or
+    ``2 * initial_alpha`` (n_epochs / 2 epochs) down to 0.1, then a linear
+    decay from 0.2 to 0.05."""
     if good_initialization:
         n_warm_up = int(min(100, n_epochs / 8))
-        start = 0.5
+        start = 0.5 * initial_alpha
     else:
         n_warm_up = int(min(n_epochs / 2, 100))
-        start = 2.0
+        start = 2.0 * initial_alpha
     warm_up = [
         (start - 0.1) * (1.0 - float(n) / float(n_warm_up)) ** 2 + 0.1
         for n in range(n_warm_up)
@@ -722,7 +865,15 @@ def adam_alpha_schedule(n_epochs, adam_alpha=1.0, good_initialization=True):
         0.15 * (1.0 - float(n - n_warm_up) / float(n_epochs - n_warm_up)) + 0.05
         for n in range(n_warm_up, n_epochs)
     ]
-    return adam_alpha * np.asarray(warm_up + decay, dtype=np.float64)
+    return np.asarray(warm_up + decay, dtype=np.float64)
+
+
+def adam_alpha_schedule(n_epochs, adam_alpha=1.0, good_initialization=True):
+    """UMAP 0.6's Adam learning-rate schedule (with initial_alpha = 1) times
+    ``adam_alpha``: a short quadratic warm-up from 0.5 (good initialization)
+    or 2.0 down to 0.1, then a linear decay from 0.2 to 0.05. With 50 epochs
+    and a good initialization the warm-up is 6 epochs."""
+    return adam_alpha * _umap_adam_alpha_schedule(n_epochs, 1.0, good_initialization)
 
 
 # Constants of UMAP's budget-aware initialization radius (UMAP 5f813ce,
@@ -867,6 +1018,8 @@ def node_embedding(
     adam_alpha=1.0,
     init_rescale=None,
     init_scale_factor=1.0,
+    adam_alpha_schedule=None,
+    attraction_scale=1.0,
 ):
     """Learn a low-dimensional embedding of a graph using a UMAP-like algorithm.
 
@@ -977,6 +1130,15 @@ def node_embedding(
     init_scale_factor : float, default=1.0
         Multiplier on that target radius.
 
+    adam_alpha_schedule : array of shape (n_epochs,) or None, default=None
+        Explicit Adam learning rate per epoch, replacing the schedule from
+        ``adam_alpha`` (used by the recursive initialization's coarse layouts).
+
+    attraction_scale : float, default=1.0
+        Multiplier on the attractive gradient (UMAP uses 0.5 for small graphs,
+        whose forces accumulate over all of a node's edges before each step).
+        Not supported by the 'legacy_hogwild' optimizer.
+
     Returns
     -------
     embedding : array-like of shape (n_vertices, n_components)
@@ -1011,6 +1173,7 @@ def node_embedding(
         or use_lookup_table
         or hard_negatives
         or exclude_graph_neighbors
+        or attraction_scale != 1.0
     ):
         raise ValueError(
             "optimizer='legacy_hogwild' supports none of gradient_cap='tanh', "
@@ -1094,7 +1257,10 @@ def node_embedding(
     gamma_schedule = np.linspace(0.5, 1.5, n_epochs) * repulsion_strength
 
     use_fast_kernel = optimizer == "momentum" and not (
-        gradient_cap == "tanh" or hard_negatives or use_lookup_table
+        gradient_cap == "tanh"
+        or hard_negatives
+        or use_lookup_table
+        or attraction_scale != 1.0
     )
     if optimizer == "legacy_hogwild":
         for n in tqdm(range(n_epochs), **tqdm_kwds):
@@ -1165,6 +1331,8 @@ def node_embedding(
         initial_alpha=initial_alpha,
         adam_alpha=adam_alpha,
         good_initialization=initial_embedding is not None,
+        alpha_schedule=adam_alpha_schedule,
+        attraction_scale=float(attraction_scale),
         noise_level=noise_level,
         block_size=int(block_size),
         tanh_cap=gradient_cap == "tanh",
@@ -1201,6 +1369,8 @@ def _optimize_layout(
     initial_alpha,
     adam_alpha,
     good_initialization,
+    alpha_schedule,
+    attraction_scale,
     noise_level,
     block_size,
     tanh_cap,
@@ -1234,7 +1404,12 @@ def _optimize_layout(
     if optimizer == "adam":
         adam_m = np.zeros_like(embedding)
         adam_v = np.zeros_like(embedding)
-        alpha_schedule = adam_alpha_schedule(n_epochs, adam_alpha, good_initialization)
+        if alpha_schedule is None:
+            alpha_schedule = adam_alpha_schedule(
+                n_epochs, adam_alpha, good_initialization
+            )
+        elif len(alpha_schedule) != n_epochs:
+            raise ValueError("adam_alpha_schedule should have n_epochs entries")
         to_node_order = np.arange(n_vertices, dtype=np.int64)
         block_size = n_vertices
     else:
@@ -1257,6 +1432,8 @@ def _optimize_layout(
     repulsion_table = np.zeros(1, dtype=np.float64)
     table_key = None
     alpha = np.float32(initial_alpha)
+    # Adam epochs are one block, which rows can be scheduled dynamically over
+    dynamic_schedule = optimizer == "adam" and DYNAMIC_SCHEDULING
 
     for n in tqdm(range(n_epochs), **tqdm_kwds):
         gamma = float(gamma_schedule[n])
@@ -1318,6 +1495,8 @@ def _optimize_layout(
             bool(use_lookup_table and tanh_cap),
             attraction_table,
             bool(use_lookup_table),
+            np.float32(attraction_scale),
+            np.int64(numba.get_num_threads() if dynamic_schedule else 1),
         )
         if optimizer == "adam":
             adam_step(
