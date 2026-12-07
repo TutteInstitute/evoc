@@ -72,10 +72,33 @@ NODE_EMBEDDING_OPTIONS = (
 )
 
 
+# Default layout options of evoc_clusters / EVoC: Adam with the tanh-capped
+# repulsion at strength 4 (see benchmarks/results/layout_eval.md). Keys given
+# in ``node_embedding_kwds`` override these one by one. The layout before
+# this default was optimizer='momentum', gradient_cap='clip',
+# repulsion_strength=1 with n_epochs=50 and persistence_weighting='distance'.
+DEFAULT_NODE_EMBEDDING_KWDS = {
+    "optimizer": "adam",
+    "gradient_cap": "tanh",
+    "repulsion_strength": 4.0,
+    "adam_alpha": 2.0,
+}
+# Settings that reproduce EVoC's layout and layer selection before the
+# defaults above: evoc_clusters(..., n_epochs=LEGACY_N_EPOCHS,
+# node_embedding_kwds=LEGACY_NODE_EMBEDDING_KWDS, persistence_weighting="distance")
+LEGACY_NODE_EMBEDDING_KWDS = {
+    "optimizer": None,
+    "gradient_cap": "clip",
+    "repulsion_strength": 1.0,
+}
+LEGACY_N_EPOCHS = 50
+
+
 def check_node_embedding_kwds(node_embedding_kwds):
-    """A validated copy of ``node_embedding_kwds`` (empty for None)."""
+    """The default layout options updated with a validated
+    ``node_embedding_kwds`` (the defaults alone for None)."""
     if node_embedding_kwds is None:
-        return {}
+        return dict(DEFAULT_NODE_EMBEDDING_KWDS)
     if not isinstance(node_embedding_kwds, dict):
         raise ValueError("node_embedding_kwds should be a dict or None")
     unknown = sorted(set(node_embedding_kwds) - set(NODE_EMBEDDING_OPTIONS))
@@ -84,7 +107,7 @@ def check_node_embedding_kwds(node_embedding_kwds):
             f"Unknown node_embedding_kwds {unknown}; supported options are "
             f"{', '.join(NODE_EMBEDDING_OPTIONS)}"
         )
-    return dict(node_embedding_kwds)
+    return {**DEFAULT_NODE_EMBEDDING_KWDS, **node_embedding_kwds}
 
 
 @contextmanager
@@ -112,7 +135,7 @@ def build_cluster_layers(
     min_similarity_threshold=0.2,
     max_layers=10,
     return_tree=False,
-    persistence_weighting="distance",
+    persistence_weighting="uniform",
 ):
     """Build hierarchical cluster layers from embedding data.
 
@@ -154,7 +177,7 @@ def build_cluster_layers(
         recording the condensed tree(s) and the clusters selected for each
         layer, and the core distances of the points in ``data``.
 
-    persistence_weighting : {'distance', 'uniform'}, default='distance'
+    persistence_weighting : {'distance', 'uniform'}, default='uniform'
         How a cluster's lifetime over minimum cluster sizes is weighted when
         layers are ranked by total persistence. 'distance' weights it by
         ``exp(-d)``, with ``d`` the embedding distance at which the cluster
@@ -328,7 +351,7 @@ def cluster_embedding(
     min_similarity_threshold=0.2,
     max_layers=10,
     return_tree=False,
-    persistence_weighting="distance",
+    persistence_weighting="uniform",
 ):
     """Cluster a node embedding into layers, as ``evoc_clusters`` does.
 
@@ -392,7 +415,7 @@ def evoc_clusters(
     approx_n_clusters=None,
     n_neighbors=15,
     min_samples=5,
-    n_epochs=50,
+    n_epochs=200,
     node_embedding_init="label_prop",
     symmetrize_graph=True,
     return_duplicates=False,
@@ -405,7 +428,7 @@ def evoc_clusters(
     n_label_prop_iter=20,
     prediction_data=False,
     node_embedding_kwds=None,
-    persistence_weighting="distance",
+    persistence_weighting="uniform",
 ):
     """Cluster data using the EVoC algorithm.
 
@@ -456,7 +479,7 @@ def evoc_clusters(
         The minimum number of samples to use in the density estimation when
         performing density based clustering on the node embedding.
 
-    n_epochs : int, default=50
+    n_epochs : int, default=200
         The number of epochs to use when training the node embedding.
 
     node_embedding_init : str or None, default='label_prop'
@@ -511,24 +534,31 @@ def evoc_clusters(
         either way.
 
     node_embedding_kwds : dict or None, default=None
-        Optional layout options passed to
-        :func:`evoc.node_embedding.node_embedding`: ``optimizer``
-        ('momentum', 'legacy_hogwild' or 'adam'; by default 'momentum' when
-        ``reproducible_flag`` is set, else 'legacy_hogwild'),
-        ``gradient_cap``, ``repulsion_strength``, ``use_lookup_table``,
-        ``negative_selection_range``, ``exclude_graph_neighbors``,
-        ``negative_sample_scale``, ``negative_scale_adaptation_samples``,
-        ``adam_alpha``, ``init_rescale`` and ``init_scale_factor``. They are
-        recorded in the prediction data, so ``predict`` and ``update`` refine
-        positions with the same optimizer and repulsion.
+        Layout options passed to :func:`evoc.node_embedding.node_embedding`,
+        on top of the defaults ``optimizer='adam'``, ``gradient_cap='tanh'``,
+        ``repulsion_strength=4.0`` and ``adam_alpha=2.0``
+        (``DEFAULT_NODE_EMBEDDING_KWDS``); keys given here replace those
+        defaults one by one. Options: ``optimizer`` ('adam', 'momentum',
+        'legacy_hogwild', or None to choose 'momentum' / 'legacy_hogwild' by
+        ``reproducible_flag``), ``gradient_cap``, ``repulsion_strength``,
+        ``use_lookup_table``, ``negative_selection_range``,
+        ``exclude_graph_neighbors``, ``negative_sample_scale``,
+        ``negative_scale_adaptation_samples``, ``adam_alpha``,
+        ``init_rescale`` and ``init_scale_factor``. The Adam layout gives the
+        same result with any number of threads. The options are recorded in
+        the prediction data, so ``predict`` and ``update`` refine positions
+        with the same repulsion strength and gradient cap. The layout of EVoC before these
+        defaults is ``node_embedding_kwds=LEGACY_NODE_EMBEDDING_KWDS`` with
+        ``n_epochs=50`` and ``persistence_weighting='distance'``.
 
-    persistence_weighting : {'distance', 'uniform'}, default='distance'
+    persistence_weighting : {'distance', 'uniform'}, default='uniform'
         How cluster layers are ranked: by persistence over minimum cluster
         sizes weighted by ``exp(-d)`` of the embedding distance ``d`` at which
         clusters split ('distance'), or by the persistence in cluster sizes
-        alone ('uniform'), which does not depend on the embedding's scale and
-        suits spread-out embeddings such as those from high
-        ``repulsion_strength`` layouts.
+        alone ('uniform', the default), which does not depend on the
+        embedding's scale. With 'distance', the spread-out embeddings of high
+        ``repulsion_strength`` layouts rank fine layers above coarse ones and
+        can miss the natural granularity.
 
     Returns
     -------
@@ -725,7 +755,7 @@ class EVoC(BaseEstimator, ClusterMixin):
         The minimum number of samples to use in the density estimation when
         performing density based clustering on the node embedding.
 
-    n_epochs : int, default=50
+    n_epochs : int, default=200
         The number of epochs to use when training the node embedding.
 
     node_embedding_init : str or None, default='label_prop'
@@ -775,19 +805,25 @@ class EVoC(BaseEstimator, ClusterMixin):
         clustering results are the same either way.
 
     node_embedding_kwds : dict or None, default=None
-        Optional layout options for the node embedding (``optimizer``,
-        ``gradient_cap``, ``repulsion_strength``, ``use_lookup_table``,
-        ``negative_selection_range``, ``exclude_graph_neighbors``, ...); see
-        :func:`evoc_clusters`. None keeps the default layout. ``predict``,
-        ``embed`` and ``update`` follow the same options.
+        Layout options for the node embedding (``optimizer``,
+        ``gradient_cap``, ``repulsion_strength``, ``adam_alpha``,
+        ``use_lookup_table``, ``negative_selection_range``, ...), replacing
+        the defaults (Adam, tanh-capped repulsion at strength 4,
+        ``adam_alpha=2``) key by key; see :func:`evoc_clusters`. ``predict``,
+        ``embed`` and ``update`` follow the same options. For the layout of
+        EVoC before these defaults use
+        ``node_embedding_kwds={"optimizer": None, "gradient_cap": "clip",
+        "repulsion_strength": 1.0}`` with ``n_epochs=50`` and
+        ``persistence_weighting="distance"``.
 
-    persistence_weighting : {'distance', 'uniform'}, default='distance'
+    persistence_weighting : {'distance', 'uniform'}, default='uniform'
         How cluster layers are ranked: by persistence over minimum cluster
         sizes weighted by ``exp(-d)`` of the embedding distance ``d`` at which
         clusters split ('distance'), or by the persistence in cluster sizes
-        alone ('uniform'), which does not depend on the embedding's scale and
-        suits spread-out embeddings such as those from high
-        ``repulsion_strength`` layouts.
+        alone ('uniform', the default), which does not depend on the
+        embedding's scale. With 'distance', the spread-out embeddings of high
+        ``repulsion_strength`` layouts rank fine layers above coarse ones and
+        can miss the natural granularity.
 
     Attributes
     ----------
@@ -848,7 +884,7 @@ class EVoC(BaseEstimator, ClusterMixin):
         approx_n_clusters: int | None = None,
         n_neighbors: int = 15,
         min_samples: int = 5,
-        n_epochs: int = 50,
+        n_epochs: int = 200,
         node_embedding_init: str | None = "label_prop",
         symmetrize_graph: bool = True,
         node_embedding_dim: int | None = None,
@@ -859,7 +895,7 @@ class EVoC(BaseEstimator, ClusterMixin):
         n_label_prop_iter=20,
         prediction_data: bool = False,
         node_embedding_kwds: dict | None = None,
-        persistence_weighting: str = "distance",
+        persistence_weighting: str = "uniform",
     ) -> None:
         self.n_neighbors = n_neighbors
         self.noise_level = noise_level
@@ -1479,9 +1515,10 @@ class EVoC(BaseEstimator, ClusterMixin):
         initial_alpha : float or None, default=None
             The initial learning rate for the optimization; defaults to 0.1 for
             ``optimize="new"`` and 0.01 for ``optimize="all"``. Lower values move
-            existing samples less. If the model was fit with
-            ``node_embedding_kwds={"optimizer": "adam"}``, the update uses Adam
-            with its learning rate scaled by ``initial_alpha / 0.1``.
+            existing samples less. With an Adam layout (the default),
+            ``optimize="all"`` reruns Adam with its learning rate scaled by
+            ``initial_alpha / 0.1``; ``optimize="new"`` and placing new samples
+            without reclustering take SGD steps on the fit's repulsion.
 
         epsilon : float, default=0.2
             Controls the accuracy/speed trade-off of the search for new samples'

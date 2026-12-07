@@ -6,6 +6,7 @@ from scipy.sparse import csr_matrix
 from sklearn.datasets import make_blobs
 
 from evoc import EVoC
+from evoc.clustering import DEFAULT_NODE_EMBEDDING_KWDS
 from evoc.graph_construction import neighbor_graph_matrix
 from evoc.knn_graph import knn_graph
 from evoc.node_embedding import (
@@ -319,6 +320,14 @@ def test_refine_like_fit_default_is_refine_positions(graph, init):
             refined,
             with_threads(1, refine_like_fit, positions.copy(), *args, layout),
         )
+    # Refinement follows the fit's kernel (cap, strength), not its optimizer
+    np.testing.assert_array_equal(
+        refine_like_fit(positions.copy(), *args, dict(optimizer="adam", gradient_cap="tanh")),
+        refine_like_fit(positions.copy(), *args, dict(optimizer="momentum", gradient_cap="tanh")),
+    )
+    np.testing.assert_array_equal(
+        refine_like_fit(positions.copy(), *args, dict(optimizer="adam")), expected
+    )
 
 
 def test_evoc_node_embedding_kwds(blobs):
@@ -327,7 +336,11 @@ def test_evoc_node_embedding_kwds(blobs):
     model = EVoC(random_state=0, prediction_data=True, node_embedding_kwds=kwds)
     labels = model.fit_predict(X[:1200])
     assert labels.shape == (1200,)
-    assert model.prediction_data_.params["node_embedding_kwds"] == kwds
+    # Given options are merged over the defaults
+    assert model.prediction_data_.params["node_embedding_kwds"] == {
+        **DEFAULT_NODE_EMBEDDING_KWDS,
+        **kwds,
+    }
     again = EVoC(random_state=0, node_embedding_kwds=kwds).fit_predict(X[:1200])
     np.testing.assert_array_equal(labels, again)
     assert model.predict(X[1200:1300]).shape == (100,)

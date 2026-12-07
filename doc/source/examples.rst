@@ -168,7 +168,7 @@ Memory-Efficient Processing
    clusterer = EVoC(
        n_neighbors=10,        # Reduce graph density
        node_embedding_dim=8,  # Lower embedding dimension  
-       n_epochs=30,          # Fewer training epochs
+       n_epochs=50,          # Fewer training epochs
        max_layers=3          # Limit hierarchy depth
    )
 

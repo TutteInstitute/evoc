@@ -601,20 +601,27 @@ def refine_like_fit(
     seed,
     layout=None,
 ):
-    """Refine positions with the optimizer and repulsion the fit used.
+    """Refine positions with the repulsion the fit used.
 
-    ``layout`` is the fit's ``node_embedding_kwds``. Fits with the default
-    layout (or an older fit without the record) use ``refine_positions``
-    unchanged. Otherwise the repulsion strength and gradient cap are the
-    fit's, and an Adam fit is refined with Adam steps
-    (``refine_adam_alphas``). Hard-negative mining is a fit-time sampling
-    scheme, so refinement samples negatives uniformly at full strength.
+    ``layout`` is the fit's ``node_embedding_kwds``. Fits with EVoC's earlier
+    default layout (clip cap at strength 1, momentum or hogwild) and older
+    fits without the record use ``refine_positions`` unchanged. Otherwise the
+    positions move under the fit's repulsion strength and gradient cap, so
+    they settle where the fitted layout puts points.
+
+    Refinement always takes plain SGD steps (``initial_alpha`` decaying
+    linearly), also after an Adam fit: over the few epochs of a refinement,
+    Adam's absolute steps overshoot and leave new points outside the clusters
+    of the finer layers (on MNIST and Fashion-MNIST, 10-20% more predicted
+    noise than ``method="vote"``), while SGD steps on the fit's kernel match
+    the vote's noise rates. ``refine_positions_layout`` can still take Adam
+    steps. Hard-negative mining is a fit-time sampling scheme, so refinement
+    samples negatives uniformly at full strength.
     """
     layout = layout or {}
-    optimizer = layout.get("optimizer")
     tanh_cap = layout.get("gradient_cap", "clip") == "tanh"
     strength = float(layout.get("repulsion_strength", 1.0))
-    if optimizer != "adam" and not tanh_cap and strength == 1.0:
+    if not tanh_cap and strength == 1.0:
         return refine_positions(
             positions,
             indices,
@@ -626,14 +633,9 @@ def refine_like_fit(
             negative_sample_rate,
             seed,
         )
-    if optimizer == "adam":
-        alphas = refine_adam_alphas(
-            n_epochs, initial_alpha, float(layout.get("adam_alpha", 1.0))
-        )
-    else:
-        alphas = initial_alpha * (
-            1.0 - np.arange(max(n_epochs, 0), dtype=np.float64) / max(n_epochs, 1)
-        )
+    alphas = initial_alpha * (
+        1.0 - np.arange(max(n_epochs, 0), dtype=np.float64) / max(n_epochs, 1)
+    )
     return refine_positions_layout(
         positions,
         indices,
@@ -645,7 +647,7 @@ def refine_like_fit(
         seed,
         strength,
         tanh_cap,
-        optimizer == "adam",
+        False,
     )
 
 

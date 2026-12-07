@@ -89,9 +89,28 @@ These parameters provide more fine-grained control over the algorithm and are ty
    Scales the effective number of neighbors (neighbor_scale × n_neighbors). Values > 1.0 create 
    denser graphs, values < 1.0 create sparser graphs focused on local structure.
 
-**n_epochs** : int, default=50
+**n_epochs** : int, default=200
    Number of optimization epochs for the node embedding. More epochs improve embedding quality 
    but increase computation time.
+
+**node_embedding_kwds** : dict, optional
+   Options for the node embedding layout. By default EVoC lays out the graph with the Adam
+   optimizer and a tanh-capped repulsion at strength 4 (``optimizer='adam'``,
+   ``gradient_cap='tanh'``, ``repulsion_strength=4.0``, ``adam_alpha=2.0``); keys given here
+   replace these one by one. Higher ``repulsion_strength`` separates clusters more and leaves
+   fewer points as noise. Other options include ``negative_selection_range`` (hard-negative
+   mining) and ``use_lookup_table``; see :func:`evoc.node_embedding.node_embedding`. The
+   Adam layout gives the same result with any number of threads.
+
+**persistence_weighting** : {'uniform', 'distance'}, default='uniform'
+   How the cluster layers are chosen from the cluster hierarchy. 'uniform' ranks candidate
+   layers by how long they persist over minimum cluster sizes, independent of the scale of
+   the node embedding; 'distance' (the earlier behaviour) also weights them by the distance
+   at which clusters split.
+
+To reproduce results from EVoC versions before the Adam layout became the default, use
+``n_epochs=50``, ``node_embedding_kwds={"optimizer": None, "gradient_cap": "clip",
+"repulsion_strength": 1.0}`` and ``persistence_weighting="distance"``.
 
 **node_embedding_init** : {'label_prop', None}, default='label_prop'
    Initialization method for the node embedding. 'label_prop' uses label propagation for initialization, 
@@ -104,7 +123,9 @@ These parameters provide more fine-grained control over the algorithm and are ty
    Whether to make the k-NN graph symmetric. Recommended for most use cases.
 
 **random_state** : int, optional
-   Random seed for reproducible results. When specified, enables deterministic mode.
+   Random seed for reproducible results. When specified, enables deterministic mode for the
+   clustering step as well; the default node embedding is deterministic for a given seed
+   with any number of threads.
 
 **prediction_data** : bool, default=False
    Whether to keep the extra information needed to predict clusters for new data and to update the model 
@@ -170,19 +191,19 @@ In such cases you will also likely want to fix a random seed to ensure reproduci
 .. code-block:: python
 
    clusterer = EVoC(
-       n_epochs=150,           # More epochs for better embedding  
-       random_state=42        # Enable optimizations
+       n_epochs=400,           # More epochs for better embedding  
+       random_state=42        # Fix the seed for reproducibility
    )
 
 For larger datasets, you may want to reduce the number of neighbors and epochs to get a faster result, at the cost of some cluster quality.
-In that case not setting a random seed can actually improve performance, as it allows the algorithm to skip some of the overhead 
+In that case not setting a random seed can also help a little, as it allows the clustering step to skip some of the overhead 
 of ensuring reproducibility.
 
 .. code-block:: python
 
    clusterer = EVoC(
        n_neighbors=10,         # Balance between quality and speed
-       n_epochs=30,           # Fewer epochs for faster embedding  
+       n_epochs=50,           # Fewer epochs for faster embedding  
        max_layers=3,          # Limit hierarchy depth
    )
 
