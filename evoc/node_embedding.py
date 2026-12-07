@@ -48,7 +48,7 @@ def clip(val, lo, hi):
 
 
 @numba.njit(
-    "void(f4[:,::1],u4[::1],u4[::1],u4,f4[::1],u4,u4,f4,f4[::1],f4[::1],f4[::1],i8,f4)",
+    "void(f4[:,::1],u4[::1],u4[::1],u4,f4[::1],u4,u4,f4,f4[::1],f4[::1],f4[::1],i8,f4,i8[::1])",
     fastmath=FASTMATH_FLAGS,
     parallel=True,
     cache=True,
@@ -56,6 +56,7 @@ def clip(val, lo, hi):
         "i": numba.uint32,
         "j": numba.uint32,
         "k": numba.uint32,
+        "edge_id": numba.intp,
         "di": numba.intp,
         "p": numba.intp,
         "n_neg_samples": numba.intp,
@@ -79,6 +80,7 @@ def node_embedding_epoch(
     epoch_of_next_sample,
     n,
     noise_level,
+    edge_ids,
 ):
     for i in numba.prange(epochs_per_sample.shape[0]):
         if epoch_of_next_sample[i] <= n:
@@ -107,8 +109,10 @@ def node_embedding_epoch(
                 (n - epoch_of_next_negative_sample[i]) / epochs_per_negative_sample[i]
             )
 
+            # Negative samples hash the edge's index in the unpruned graph
+            edge_id = edge_ids[i]
             for p in range(n_neg_samples):
-                k = ((n + p) * i * rng_state) % n_vertices
+                k = ((n + p) * edge_id * rng_state) % n_vertices
                 other = embedding[k]
                 dist_squared = rdist(current, other)
 
@@ -125,7 +129,7 @@ def node_embedding_epoch(
 
 
 @numba.njit(
-    "void(f4[:, ::1], u4[::1], u4[::1], u4, f4[::1], u4, u4, f4, f4[::1], f4[::1], f4[::1], i8, f4, f4, f4[:, ::1], u4[::1], u4)",
+    "void(f4[:, ::1], u4[::1], u4[::1], u4, f4[::1], u4, u4, f4, f4[::1], f4[::1], f4[::1], i8, f4, f4, f4[:, ::1], u4[::1], i8[::1], u4)",
     fastmath=FASTMATH_FLAGS,
     parallel=True,
     cache=True,
@@ -134,6 +138,7 @@ def node_embedding_epoch(
         "from_node": numba.types.intp,
         "to_node": numba.types.intp,
         "raw_index": numba.types.intp,
+        "edge_id": numba.types.intp,
         "dist_squared": numba.types.float32,
         "dist": numba.types.float32,
         "grad_coeff": numba.types.float32,
@@ -165,6 +170,7 @@ def node_embedding_epoch_repr(
     gamma,
     updates,
     node_order,
+    edge_ids,
     block_size=4096,
 ):
     for block_start in range(0, n_vertices, block_size):
@@ -196,9 +202,11 @@ def node_embedding_epoch_repr(
                         / epochs_per_negative_sample[raw_index]
                     )
 
+                    # Negative samples hash the edge's index in the unpruned graph
+                    edge_id = edge_ids[raw_index]
                     for p in range(n_neg_samples):
                         to_node = node_order[
-                            (raw_index * (n + p + 1) * rng_state) % n_vertices
+                            (edge_id * (n + p + 1) * rng_state) % n_vertices
                         ]
                         other = embedding[to_node]
 
@@ -229,6 +237,613 @@ def node_embedding_epoch_repr(
                 embedding[from_node, d] += updates[from_node, d]
 
 
+# ---------------------------------------------------------------------------
+# Optional layout machinery ported from UMAP 0.6 / master: Adam, a tanh soft
+# cap on the repulsive gradient, radial lookup tables and hard-negative mining.
+# None of it runs with the default options.
+
+OPTIMIZERS = ("momentum", "legacy_hogwild", "adam")
+GRADIENT_CAPS = ("clip", "tanh")
+INIT_RESCALE_METHODS = (None, "isotropic")
+ADAM_BETA1 = 0.9
+ADAM_BETA2 = 0.99
+ADAM_EPSILON = 1e-4
+# Largest per-sample repulsive step of the tanh cap: min(gamma, TANH_CAP)
+TANH_CAP = 16.0
+# Lookup tables cover float32 exponents [87, 147), i.e. d^2 in [2^-40, 2^20),
+# with 2^LOOKUP_BITS linear-interpolation bins per octave
+LOOKUP_BITS = 9
+LOOKUP_MIN_EXPONENT = 87
+LOOKUP_MAX_EXPONENT = 147
+MIN_NEGATIVE_SELECTION_RANGE = 200
+# Below this size, waking numba threads costs more than a serial np.argsort
+PARALLEL_ARGSORT_MIN_SIZE = 32_768
+# Equivalent UMAP kernel parameters for EVoC's repulsion 4 / ((1 + d^2/4) d^2),
+# used by the initialization target radius (an approximation: the fitted
+# constants below come from UMAP's kernel)
+EVOC_KERNEL_A = 0.25
+EVOC_KERNEL_B = 1.0
+
+
+@numba.njit(inline="always", fastmath=FASTMATH_FLAGS)
+def attraction_coefficient(dist_squared, noise_level):
+    """EVoC's attractive gradient coefficient (multiplies current - other)."""
+    dist = np.sqrt(dist_squared)
+    return (-2.0 * noise_level * dist - 2.0) / (2.0 * dist_squared - 0.5 * dist + 1.0)
+
+
+@numba.njit(inline="always", fastmath=FASTMATH_FLAGS)
+def tanh_repulsion_coefficient(dist_squared, gamma, scale):
+    """Coefficient c, with update c * (current - other), of EVoC's repulsive
+    gradient g (regularised by 0.001 + d^2 instead of a cutoff) after the soft
+    cap g -> min(gamma, 16) * tanh(|g| / gamma) * g / |g|. Needs d^2 > 0."""
+    grad_coeff = (
+        scale * gamma * 4.0 / ((1.0 + 0.25 * dist_squared) * (0.001 + dist_squared))
+    )
+    dist = np.sqrt(dist_squared)
+    return min(gamma, TANH_CAP) * np.tanh(grad_coeff * dist / gamma) / dist
+
+
+@numba.njit(cache=True)
+def make_repulsion_table(gamma, scale, bits=LOOKUP_BITS):
+    """Tabulate ``tanh_repulsion_coefficient`` against d^2 on float32
+    exponent / mantissa bins (UMAP's radial lookup, valid in any dimension)."""
+    bins = 1 << bits
+    n_exponents = LOOKUP_MAX_EXPONENT - LOOKUP_MIN_EXPONENT
+    table = np.empty(n_exponents * (bins + 1), dtype=np.float64)
+    for exponent in range(LOOKUP_MIN_EXPONENT, LOOKUP_MAX_EXPONENT):
+        power = 2.0 ** (exponent - 127)
+        for k in range(bins + 1):
+            t = power * (1.0 + k / bins)
+            index = (exponent - LOOKUP_MIN_EXPONENT) * (bins + 1) + k
+            if gamma <= 0.0 or scale <= 0.0:
+                table[index] = 0.0
+            else:
+                c = scale * gamma * 4.0 / ((1.0 + 0.25 * t) * (0.001 + t))
+                r = np.sqrt(t)
+                table[index] = min(gamma, TANH_CAP) * np.tanh(c * r / gamma) / r
+    return table
+
+
+@numba.njit(cache=True)
+def make_attraction_table(noise_level, bits=LOOKUP_BITS):
+    """Tabulate minus ``attraction_coefficient`` (a positive magnitude) against
+    d^2 on the same bins as ``make_repulsion_table``."""
+    bins = 1 << bits
+    n_exponents = LOOKUP_MAX_EXPONENT - LOOKUP_MIN_EXPONENT
+    table = np.empty(n_exponents * (bins + 1), dtype=np.float64)
+    for exponent in range(LOOKUP_MIN_EXPONENT, LOOKUP_MAX_EXPONENT):
+        power = 2.0 ** (exponent - 127)
+        for k in range(bins + 1):
+            t = power * (1.0 + k / bins)
+            r = np.sqrt(t)
+            table[(exponent - LOOKUP_MIN_EXPONENT) * (bins + 1) + k] = (
+                2.0 * noise_level * r + 2.0
+            ) / (2.0 * t - 0.5 * r + 1.0)
+    return table
+
+
+@numba.njit(inline="always")
+def radial_lookup(t, table, bits=LOOKUP_BITS):
+    """Linearly interpolated table value at d^2 = t, or -1.0 outside the
+    table's range (callers then compute the value directly)."""
+    rawbits = np.float32(t).view(np.uint32)
+    exponent = (rawbits >> np.uint32(23)) & np.uint32(255)
+    if exponent < LOOKUP_MIN_EXPONENT or exponent >= LOOKUP_MAX_EXPONENT:
+        return -1.0
+    mantissa = rawbits & np.uint32(0x7FFFFF)
+    shift = 23 - bits
+    k = mantissa >> np.uint32(shift)
+    frac = (mantissa & np.uint32((1 << shift) - 1)) * (1.0 / (1 << shift))
+    offset = (int(exponent) - LOOKUP_MIN_EXPONENT) * ((1 << bits) + 1) + int(k)
+    return table[offset] + frac * (table[offset + 1] - table[offset])
+
+
+@numba.njit(inline="always")
+def get_range_limits(center, range_size, array_length):
+    start = center - range_size // 2
+    if start < 0:
+        start = 0
+    elif start + range_size > array_length:
+        start = max(0, array_length - range_size)
+    return start
+
+
+@numba.njit(
+    fastmath=FASTMATH_FLAGS,
+    parallel=True,
+    cache=True,
+    locals={
+        "from_node": numba.types.intp,
+        "to_node": numba.types.intp,
+        "raw_index": numba.types.intp,
+        "node_idx": numba.types.intp,
+        "range_start": numba.types.intp,
+        "selection": numba.types.uint64,
+        "dist_squared": numba.types.float32,
+        "grad_coeff": numba.types.float32,
+        "n_neg_samples": numba.types.intp,
+    },
+)
+def layout_epoch(
+    embedding,
+    csr_indptr,
+    csr_indices,
+    edge_ids,
+    epochs_per_sample,
+    epochs_per_negative_sample,
+    epoch_of_next_negative_sample,
+    epoch_of_next_sample,
+    n,
+    rng_state,
+    noise_level,
+    gamma,
+    alpha,
+    updates,
+    node_order,
+    block_size,
+    apply_updates,
+    to_node_order,
+    source_ranks,
+    negative_selection_range,
+    negative_sample_scale,
+    exclude_graph_neighbors,
+    exclusion_indptr,
+    exclusion_indices,
+    tanh_cap,
+    repulsion_table,
+    use_repulsion_table,
+    attraction_table,
+    use_attraction_table,
+):
+    """One epoch of EVoC's layout with the optional UMAP 0.6 features.
+
+    Rows are processed in blocks of ``node_order``; within a block every row
+    reads the embedding as it was at the start of the block and accumulates
+    ``alpha`` times its gradient into ``updates``. With ``apply_updates`` the
+    block's updates are added to the embedding at the end of the block (the
+    momentum optimizer); otherwise the caller applies them (Adam, with
+    ``block_size`` = n and ``alpha`` = 1). Negative samples are drawn from a
+    window of ``negative_selection_range`` rows of ``to_node_order`` around the
+    row's rank ``source_ranks[row]`` (the whole of ``to_node_order`` when the
+    range is n), and their repulsion is multiplied by ``negative_sample_scale``.
+    """
+    n_vertices = embedding.shape[0]
+    dim = embedding.shape[1]
+    hard_negatives = negative_selection_range < n_vertices
+    for block_start in range(0, n_vertices, block_size):
+        block_end = min(block_start + block_size, n_vertices)
+        for node_idx in numba.prange(block_start, block_end):
+            from_node = node_order[node_idx]
+            current = embedding[from_node]
+            range_start = 0
+            if hard_negatives:
+                range_start = get_range_limits(
+                    source_ranks[from_node], negative_selection_range, n_vertices
+                )
+
+            for raw_index in range(csr_indptr[from_node], csr_indptr[from_node + 1]):
+                if epoch_of_next_sample[raw_index] <= n:
+                    to_node = csr_indices[raw_index]
+                    other = embedding[to_node]
+
+                    dist_squared = rdist(current, other)
+
+                    if dist_squared > 0.0:
+                        grad_coeff = -1.0
+                        if use_attraction_table:
+                            grad_coeff = radial_lookup(dist_squared, attraction_table)
+                        if grad_coeff < 0.0:
+                            grad_coeff = attraction_coefficient(dist_squared, noise_level)
+                        else:
+                            grad_coeff = -grad_coeff
+                        for d in range(dim):
+                            updates[from_node, d] += (
+                                grad_coeff * (current[d] - other[d]) * alpha
+                            )
+
+                    epoch_of_next_sample[raw_index] += epochs_per_sample[raw_index]
+
+                    n_neg_samples = int(
+                        (n - epoch_of_next_negative_sample[raw_index])
+                        / epochs_per_negative_sample[raw_index]
+                    )
+
+                    for p in range(n_neg_samples):
+                        selection = (
+                            np.uint64(edge_ids[raw_index])
+                            * np.uint64(n + p + 1)
+                            * np.uint64(rng_state)
+                        ) % np.uint64(negative_selection_range)
+                        to_node = to_node_order[range_start + np.intp(selection)]
+                        if exclude_graph_neighbors:
+                            if to_node == from_node:
+                                continue
+                            edge_start = exclusion_indptr[from_node]
+                            edge_end = exclusion_indptr[from_node + 1]
+                            position = np.searchsorted(
+                                exclusion_indices[edge_start:edge_end], to_node
+                            )
+                            if (
+                                position < edge_end - edge_start
+                                and exclusion_indices[edge_start + position] == to_node
+                            ):
+                                continue
+                        other = embedding[to_node]
+
+                        dist_squared = rdist(current, other)
+
+                        if tanh_cap:
+                            if dist_squared > 0.0:
+                                grad_coeff = -1.0
+                                if use_repulsion_table:
+                                    grad_coeff = radial_lookup(
+                                        dist_squared, repulsion_table
+                                    )
+                                if grad_coeff < 0.0:
+                                    grad_coeff = tanh_repulsion_coefficient(
+                                        dist_squared, gamma, negative_sample_scale
+                                    )
+                                for d in range(dim):
+                                    updates[from_node, d] += (
+                                        grad_coeff * (current[d] - other[d]) * alpha
+                                    )
+                        elif dist_squared > 1e-2:
+                            grad_coeff = (
+                                negative_sample_scale
+                                * gamma
+                                * 4.0
+                                / ((1.0 + 0.25 * dist_squared) * dist_squared)
+                            )
+                            if grad_coeff > 0.0:
+                                for d in range(dim):
+                                    updates[from_node, d] += (
+                                        clip(grad_coeff * (current[d] - other[d]), -4, 4)
+                                        * alpha
+                                    )
+
+                    epoch_of_next_negative_sample[raw_index] += (
+                        n_neg_samples * epochs_per_negative_sample[raw_index]
+                    )
+
+        if apply_updates:
+            for node_idx in numba.prange(block_start, block_end):
+                from_node = node_order[node_idx]
+                for d in range(dim):
+                    embedding[from_node, d] += updates[from_node, d]
+
+
+@numba.njit(fastmath=FASTMATH_FLAGS, parallel=True, cache=True)
+def adam_step(embedding, updates, adam_m, adam_v, alpha, beta1, beta2, n):
+    """Apply one Adam step from the raw gradients in ``updates`` and clear
+    them. Moments are updated lazily: entries with a zero gradient this epoch
+    keep their moments and position (as in UMAP)."""
+    bias1 = 1.0 - beta1 ** (n + 1)
+    bias2 = 1.0 - beta2 ** (n + 1)
+    for i in numba.prange(embedding.shape[0]):
+        for d in range(embedding.shape[1]):
+            g = updates[i, d]
+            if g != 0.0:
+                adam_m[i, d] = beta1 * adam_m[i, d] + (1.0 - beta1) * g
+                adam_v[i, d] = beta2 * adam_v[i, d] + (1.0 - beta2) * g * g
+                m_est = adam_m[i, d] / bias1
+                v_est = adam_v[i, d] / bias2
+                embedding[i, d] += alpha * m_est / (np.sqrt(v_est) + ADAM_EPSILON)
+                updates[i, d] = 0.0
+
+
+@numba.njit(parallel=True, cache=True)
+def _project(embedding, direction):
+    # No fastmath: each row's dot product is summed in order, so the result
+    # does not depend on the number of threads
+    result = np.empty(embedding.shape[0], dtype=np.float64)
+    for i in numba.prange(embedding.shape[0]):
+        total = 0.0
+        for d in range(embedding.shape[1]):
+            total += embedding[i, d] * direction[d]
+        result[i] = total
+    return result
+
+
+@numba.njit(parallel=True, cache=True)
+def _parallel_argsort_if_distinct(values, n_chunks):
+    """Argsort ``values`` by sorting ``n_chunks`` chunks in parallel and
+    merging (UMAP 74e0b12). Also returns whether the sorted values are strictly
+    increasing; only then is the result exactly ``np.argsort(values)``."""
+    n_values = values.shape[0]
+    chunk_size = (n_values + n_chunks - 1) // n_chunks
+    order = np.empty(n_values, dtype=np.int64)
+    keys = np.empty(n_values, dtype=values.dtype)
+    for chunk in numba.prange(n_chunks):
+        start = chunk * chunk_size
+        end = min(start + chunk_size, n_values)
+        if start < end:
+            chunk_order = np.argsort(values[start:end])
+            for i in range(end - start):
+                order[start + i] = chunk_order[i] + start
+                keys[start + i] = values[chunk_order[i] + start]
+
+    order_buffer = np.empty_like(order)
+    key_buffer = np.empty_like(keys)
+    run_size = chunk_size
+    while run_size < n_values:
+        n_merges = (n_values + 2 * run_size - 1) // (2 * run_size)
+        for merge in numba.prange(n_merges):
+            left = merge * 2 * run_size
+            middle = min(left + run_size, n_values)
+            right = min(left + 2 * run_size, n_values)
+            i = left
+            j = middle
+            k = left
+            while i < middle and j < right:
+                if keys[j] < keys[i]:
+                    order_buffer[k] = order[j]
+                    key_buffer[k] = keys[j]
+                    j += 1
+                else:
+                    order_buffer[k] = order[i]
+                    key_buffer[k] = keys[i]
+                    i += 1
+                k += 1
+            while i < middle:
+                order_buffer[k] = order[i]
+                key_buffer[k] = keys[i]
+                i += 1
+                k += 1
+            while j < right:
+                order_buffer[k] = order[j]
+                key_buffer[k] = keys[j]
+                j += 1
+                k += 1
+        order, order_buffer = order_buffer, order
+        keys, key_buffer = key_buffer, keys
+        run_size *= 2
+
+    n_not_increasing = 0
+    for i in numba.prange(n_values - 1):
+        if not keys[i] < keys[i + 1]:
+            n_not_increasing += 1
+    return order, n_not_increasing == 0
+
+
+def projection_order_and_source_ranks(embedding, random_state):
+    """Order the rows by a random projection of the embedding; ``source_ranks``
+    is each row's position in that order. Independent of the thread count."""
+    n_vertices, dim = embedding.shape
+    direction = random_state.randn(dim)
+    direction /= np.linalg.norm(direction)
+    projection = _project(embedding, direction)
+    all_distinct = False
+    n_threads = numba.get_num_threads()
+    if n_vertices >= PARALLEL_ARGSORT_MIN_SIZE and n_threads > 1:
+        order, all_distinct = _parallel_argsort_if_distinct(projection, n_threads)
+    if not all_distinct:
+        order = np.argsort(projection).astype(np.int64)
+    source_ranks = np.empty(n_vertices, dtype=np.int64)
+    source_ranks[order] = np.arange(n_vertices, dtype=np.int64)
+    return order, source_ranks
+
+
+def _repulsion_vectors(delta, distance_squared, gamma, tanh_cap):
+    """Repulsive gradient vectors (unit negative-sample scale), numpy version
+    of the kernel's, for the force-ratio estimate."""
+    if tanh_cap:
+        with np.errstate(divide="ignore", invalid="ignore"):
+            coefficient = (
+                gamma * 4.0 / ((1.0 + 0.25 * distance_squared) * (0.001 + distance_squared))
+            )
+            norm = coefficient * np.sqrt(distance_squared)
+            capped = np.where(
+                norm > 0.0,
+                min(gamma, TANH_CAP) * np.tanh(norm / gamma) / np.where(norm > 0, norm, 1.0),
+                0.0,
+            )
+        return (coefficient * capped)[..., None] * delta
+    with np.errstate(divide="ignore", invalid="ignore"):
+        coefficient = np.where(
+            distance_squared > 1e-2,
+            gamma * 4.0 / ((1.0 + 0.25 * distance_squared) * distance_squared),
+            0.0,
+        )
+    return np.clip(coefficient[..., None] * delta, -4.0, 4.0)
+
+
+def sample_negative_force_ratio(
+    embedding,
+    to_node_order,
+    csr_indptr,
+    csr_indices,
+    selection_range,
+    gamma,
+    tanh_cap,
+    random_state,
+    n_sources,
+    negatives_per_source,
+    exclude_graph_neighbors,
+):
+    """Robust estimate of the ratio of the resultant repulsive force from
+    uniform negatives to that from the hard-negative window (UMAP 0.6
+    ``_sample_negative_force_ratio`` with EVoC's repulsion)."""
+    n_vertices = embedding.shape[0]
+    n_sources = min(n_sources, n_vertices)
+    source_ranks = random_state.randint(0, n_vertices, size=n_sources)
+    sources = to_node_order[source_ranks]
+    starts = np.clip(
+        source_ranks - selection_range // 2, 0, n_vertices - selection_range
+    )
+    local_ranks = starts[:, None] + random_state.randint(
+        0, selection_range, size=(n_sources, negatives_per_source)
+    )
+    global_ranks = random_state.randint(
+        0, n_vertices, size=(n_sources, negatives_per_source)
+    )
+
+    def resultants(candidate_ranks):
+        candidates = to_node_order[candidate_ranks]
+        delta = (
+            embedding[sources, None, :].astype(np.float64)
+            - embedding[candidates].astype(np.float64)
+        )
+        vectors = _repulsion_vectors(delta, np.sum(delta * delta, axis=2), gamma, tanh_cap)
+        if exclude_graph_neighbors:
+            for source_index, source in enumerate(sources):
+                neighbors = csr_indices[csr_indptr[source] : csr_indptr[source + 1]]
+                invalid = np.isin(candidates[source_index], neighbors)
+                invalid |= candidates[source_index] == source
+                vectors[source_index, invalid] = 0.0
+        return np.linalg.norm(np.sum(vectors, axis=1), axis=1)
+
+    global_resultants = resultants(global_ranks)
+    local_resultants = resultants(local_ranks)
+    valid = (global_resultants > 0.0) & (local_resultants > 0.0)
+    if not np.any(valid):
+        return 1.0
+    log_ratios = np.log(global_resultants[valid]) - np.log(local_resultants[valid])
+    lower, upper = np.quantile(log_ratios, [0.1, 0.9])
+    return float(np.exp(np.mean(np.clip(log_ratios, lower, upper))))
+
+
+def adam_alpha_schedule(n_epochs, adam_alpha=1.0, good_initialization=True):
+    """UMAP 0.6's Adam learning-rate schedule (with initial_alpha = 1) times
+    ``adam_alpha``: a short quadratic warm-up from 0.5 (good initialization)
+    or 2.0 down to 0.1, then a linear decay from 0.2 to 0.05. With 50 epochs
+    and a good initialization the warm-up is 6 epochs."""
+    if good_initialization:
+        n_warm_up = int(min(100, n_epochs / 8))
+        start = 0.5
+    else:
+        n_warm_up = int(min(n_epochs / 2, 100))
+        start = 2.0
+    warm_up = [
+        (start - 0.1) * (1.0 - float(n) / float(n_warm_up)) ** 2 + 0.1
+        for n in range(n_warm_up)
+    ]
+    decay = [
+        0.15 * (1.0 - float(n - n_warm_up) / float(n_epochs - n_warm_up)) + 0.05
+        for n in range(n_warm_up, n_epochs)
+    ]
+    return adam_alpha * np.asarray(warm_up + decay, dtype=np.float64)
+
+
+# Constants of UMAP's budget-aware initialization radius (UMAP 5f813ce,
+# ``INIT_TARGET_PARAMS``), fitted on UMAP's Adam layouts
+INIT_TARGET_PARAMS = {
+    "kappa": 0.85,
+    "phi": 0.5,
+    "gamma_cap": TANH_CAP,
+    "gamma_excess_exponent": 0.378,
+    "q": (1.1812, 1.2343),
+    "s_exponent": 0.6165,
+    "K": (-1.6522, 1.9043, 3.5898),
+    "R0": (1.2034, 0.2605, 0.6542),
+    "floor": (0.0599, 0.4187),
+    "span_per_rms": 3.25,
+}
+
+
+def init_target_radius(
+    n_vertices,
+    n_components,
+    n_epochs,
+    repulsion_strength=1.0,
+    negative_sample_rate=1.0,
+    negative_sample_scale=1.0,
+    adam_alpha=1.0,
+    good_initialization=True,
+):
+    """RMS radius for the initialization of an Adam layout (UMAP 5f813ce).
+
+    The larger of ``kappa`` times the radius a small start reaches within the
+    epoch budget (the summed Adam step size) and ``phi`` times a large-n floor
+    for local structure; repulsion strength above the cap of 16 enlarges it.
+    EVoC's kernel is mapped onto UMAP's with a = 0.25, b = 1 and gamma equal
+    to ``repulsion_strength``, so this is an approximation for EVoC.
+    """
+    p = INIT_TARGET_PARAMS
+    n_vertices = max(int(n_vertices), 1)
+    a, b = EVOC_KERNEL_A, EVOC_KERNEL_B
+    lam = a ** (-1.0 / (2.0 * b))
+    g = (
+        min(float(repulsion_strength), p["gamma_cap"])
+        * float(negative_sample_rate)
+        / 1.5
+        * max(float(negative_sample_scale), 1e-12) ** p["s_exponent"]
+    )
+    g = max(g, 1e-12)
+    travel = (
+        float(np.sum(adam_alpha_schedule(int(n_epochs), adam_alpha, good_initialization)))
+        if n_epochs > 0
+        else 0.0
+    )
+    q = p["q"][0] + p["q"][1] * b
+    k0, k1, k2 = p["K"]
+    K = np.exp(k0) * lam**k1 * g / (1.0 + g / np.exp(k2))
+    r0, r1, r2 = p["R0"]
+    R0 = np.exp(r0) * g**r1 * lam**r2
+    ceiling = (R0**q + K * max(travel, 0.0)) ** (1.0 / q)
+    c, exponent = p["floor"]
+    floor = c * lam * max(2.0 * b - 1.0, 0.0) * n_vertices ** (
+        exponent * 2.0 / max(int(n_components), 1)
+    )
+    radius = max(p["kappa"] * ceiling, p["phi"] * floor, lam)
+    if repulsion_strength > p["gamma_cap"]:
+        radius *= (float(repulsion_strength) / p["gamma_cap"]) ** p[
+            "gamma_excess_exponent"
+        ]
+    return float(radius)
+
+
+def rescale_to_radius(embedding, radius):
+    """Centre ``embedding`` and scale it isotropically so that its robust RMS
+    radius (from each axis's 5-95% span) is ``radius``."""
+    result = np.asarray(embedding, dtype=np.float32).copy(order="C")
+    result -= np.mean(result, axis=0)
+    spread = np.quantile(result, 0.95, axis=0) - np.quantile(result, 0.05, axis=0)
+    spread[spread == 0.0] = 1.0
+    robust_radius = np.sqrt(np.sum((spread / INIT_TARGET_PARAMS["span_per_rms"]) ** 2))
+    result *= np.float32(radius / robust_radius)
+    return result
+
+
+def csr_rows_sorted(indptr, indices):
+    """Whether every CSR row has strictly increasing column indices."""
+    if indices.shape[0] < 2:
+        return True
+    increasing = np.diff(indices) > 0
+    row_ends = np.asarray(indptr[1:-1], dtype=np.int64) - 1
+    row_ends = row_ends[(row_ends >= 0) & (row_ends < increasing.shape[0])]
+    increasing[row_ends] = True
+    return bool(np.all(increasing))
+
+
+def resolve_optimizer(optimizer, reproducible_flag):
+    """The optimizer to use: ``optimizer`` if given, else 'momentum' when
+    ``reproducible_flag`` is set and 'legacy_hogwild' otherwise."""
+    if optimizer is None:
+        return "momentum" if reproducible_flag else "legacy_hogwild"
+    if optimizer not in OPTIMIZERS:
+        raise ValueError(
+            f"optimizer should be one of {', '.join(map(repr, OPTIMIZERS))} or None, "
+            f"not {optimizer!r}"
+        )
+    return optimizer
+
+
+def resolve_negative_selection_range(negative_selection_range, n_vertices):
+    """Number of candidates in the hard-negative window: a fraction of n for
+    values in (0, 1], a count for larger values, at least 200 and at most n.
+    None means n (uniform negative sampling)."""
+    if negative_selection_range is None:
+        return int(n_vertices)
+    value = float(negative_selection_range)
+    if not np.isfinite(value) or value <= 0.0:
+        raise ValueError(
+            "negative_selection_range should be a fraction in (0, 1], a count, or None"
+        )
+    count = int(round(value * n_vertices)) if value <= 1.0 else int(value)
+    return int(min(n_vertices, max(MIN_NEGATIVE_SELECTION_RANGE, count)))
+
+
 def node_embedding(
     graph,
     n_components,
@@ -241,6 +856,17 @@ def node_embedding(
     reproducible_flag=True,
     verbose=False,
     tqdm_kwds={},
+    optimizer=None,
+    gradient_cap="clip",
+    repulsion_strength=1.0,
+    use_lookup_table=False,
+    negative_selection_range=None,
+    exclude_graph_neighbors=False,
+    negative_sample_scale=None,
+    negative_scale_adaptation_samples=128,
+    adam_alpha=1.0,
+    init_rescale=None,
+    init_scale_factor=1.0,
 ):
     """Learn a low-dimensional embedding of a graph using a UMAP-like algorithm.
 
@@ -265,7 +891,9 @@ def node_embedding(
         embedding is generated from a normal distribution with scale 0.25.
 
     initial_alpha : float, default=0.5
-        The initial learning rate. The learning rate decays linearly over epochs.
+        The initial learning rate of the 'momentum' and 'legacy_hogwild'
+        optimizers. The learning rate decays linearly over epochs. Adam uses
+        ``adam_alpha`` instead.
 
     negative_sample_rate : float, default=1.0
         The rate at which negative samples are drawn relative to positive samples.
@@ -280,9 +908,9 @@ def node_embedding(
         Random state for reproducibility. If None, uses system randomness.
 
     reproducible_flag : bool, default=True
-        If True, uses a deterministic (but slower) update strategy that processes
-        nodes in blocks for reproducibility. If False, uses a faster stochastic
-        approach.
+        Chooses the optimizer when ``optimizer`` is None: True gives
+        'momentum' (deterministic block updates), False 'legacy_hogwild'
+        (faster, lock-free parallel updates that depend on thread timing).
 
     verbose : bool, default=False
         If True, display a progress bar during training.
@@ -290,11 +918,106 @@ def node_embedding(
     tqdm_kwds : dict, default={}
         Additional keyword arguments to pass to tqdm for progress bar customization.
 
+    optimizer : {'momentum', 'legacy_hogwild', 'adam'} or None, default=None
+        'momentum' is the deterministic block-synchronous optimizer with a
+        decaying update buffer; 'legacy_hogwild' updates both ends of an edge
+        in place without synchronisation; 'adam' (from UMAP 0.6) accumulates
+        each row's raw gradient over the epoch and takes a per-coordinate Adam
+        step (beta1 0.9, beta2 0.99, epsilon 1e-4) with the learning rate
+        schedule ``adam_alpha_schedule``. 'momentum' and 'adam' give the same
+        result with any number of threads. None follows ``reproducible_flag``.
+
+    gradient_cap : {'clip', 'tanh'}, default='clip'
+        How the repulsive gradient is bounded. 'clip' skips pairs closer than
+        d^2 = 0.01 and clips each coordinate to +-4. 'tanh' (UMAP 0.6) uses a
+        0.001 + d^2 regulariser and rescales the gradient vector g to
+        ``min(gamma, 16) * tanh(|g| / gamma) * g / |g|``, which keeps high
+        repulsion strengths stable.
+
+    repulsion_strength : float, default=1.0
+        Multiplier on the repulsion schedule gamma, which rises linearly from
+        0.5 to 1.5 over the epochs. Not supported by 'legacy_hogwild'.
+
+    use_lookup_table : bool, default=False
+        Evaluate the attractive coefficient and (with ``gradient_cap='tanh'``)
+        the capped repulsive coefficient from radial lookup tables in d^2
+        (UMAP master), with linear interpolation on float32 exponent / mantissa
+        bins and direct evaluation outside the tabulated range. The tables are
+        rebuilt when gamma changes, i.e. every epoch.
+
+    negative_selection_range : float, int or None, default=None
+        Hard-negative mining (UMAP 0.6): each epoch the rows are ordered by a
+        random projection of the embedding and each row draws its negative
+        samples from a window of this many rows around its own rank. Values in
+        (0, 1] are a fraction of the number of rows, larger values a count; the
+        window has at least 200 rows. None (or a window covering every row)
+        samples negatives uniformly.
+
+    exclude_graph_neighbors : bool, default=False
+        Skip negative samples that are the row itself or one of its graph
+        neighbours (only with hard-negative mining, where they are common).
+
+    negative_sample_scale : float or None, default=None
+        Multiplier on the repulsion of hard negatives. None uses
+        ``(range / n) ** 0.75``, adapted every 10 epochs through the first
+        half of an Adam layout from a sampled ratio of global to local
+        repulsive force (or ``range / n`` without adaptation).
+
+    negative_scale_adaptation_samples : int, default=128
+        Rows sampled for that adaptation; 0 disables it.
+
+    adam_alpha : float, default=1.0
+        Multiplier on the Adam learning-rate schedule.
+
+    init_rescale : {None, 'isotropic'}, default=None
+        'isotropic' centres the initial embedding and scales it to the
+        budget-aware target radius of UMAP 5f813ce (``init_target_radius``),
+        since Adam steps have an absolute size. None keeps it as given.
+
+    init_scale_factor : float, default=1.0
+        Multiplier on that target radius.
+
     Returns
     -------
     embedding : array-like of shape (n_vertices, n_components)
         The learned low-dimensional embedding of the graph vertices.
     """
+    optimizer = resolve_optimizer(optimizer, reproducible_flag)
+    if gradient_cap not in GRADIENT_CAPS:
+        raise ValueError(
+            f"gradient_cap should be 'clip' or 'tanh', not {gradient_cap!r}"
+        )
+    if init_rescale not in INIT_RESCALE_METHODS:
+        raise ValueError(f"init_rescale should be None or 'isotropic', not {init_rescale!r}")
+    repulsion_strength = float(repulsion_strength)
+    if not np.isfinite(repulsion_strength) or repulsion_strength <= 0.0:
+        raise ValueError("repulsion_strength should be a positive number")
+    if not np.isfinite(init_scale_factor) or init_scale_factor <= 0.0:
+        raise ValueError("init_scale_factor should be a positive number")
+    if not np.isfinite(adam_alpha) or adam_alpha <= 0.0:
+        raise ValueError("adam_alpha should be a positive number")
+    if negative_sample_scale is not None and not (
+        np.isfinite(negative_sample_scale) and negative_sample_scale > 0.0
+    ):
+        raise ValueError("negative_sample_scale should be a positive number or None")
+    n_vertices = graph.shape[0]
+    selection_range = resolve_negative_selection_range(
+        negative_selection_range, n_vertices
+    )
+    hard_negatives = selection_range < n_vertices
+    if optimizer == "legacy_hogwild" and (
+        gradient_cap != "clip"
+        or repulsion_strength != 1.0
+        or use_lookup_table
+        or hard_negatives
+        or exclude_graph_neighbors
+    ):
+        raise ValueError(
+            "optimizer='legacy_hogwild' supports none of gradient_cap='tanh', "
+            "repulsion_strength, use_lookup_table, negative_selection_range or "
+            "exclude_graph_neighbors"
+        )
+
     if random_state is None:
         random_state = np.random.RandomState()
     if initial_embedding is None:
@@ -304,14 +1027,48 @@ def node_embedding(
     else:
         embedding = initial_embedding
 
+    if hard_negatives:
+        if negative_sample_scale is not None:
+            neg_scale = float(negative_sample_scale)
+        elif negative_scale_adaptation_samples > 0:
+            neg_scale = (selection_range / n_vertices) ** 0.75
+        else:
+            neg_scale = selection_range / n_vertices
+    else:
+        neg_scale = 1.0
+
+    if init_rescale == "isotropic":
+        radius = init_scale_factor * init_target_radius(
+            n_vertices,
+            embedding.shape[1],
+            n_epochs,
+            repulsion_strength,
+            negative_sample_rate,
+            neg_scale,
+            adam_alpha,
+            good_initialization=initial_embedding is not None,
+        )
+        embedding = rescale_to_radius(embedding, radius)
+
     epochs_per_sample = make_epochs_per_sample(graph.data, n_epochs).astype(
         np.float32, order="C"
     )
     epochs_per_negative_sample = epochs_per_sample / negative_sample_rate
-    if reproducible_flag:
+    if optimizer != "legacy_hogwild":
         epochs_per_negative_sample *= 1.5
     epoch_of_next_negative_sample = epochs_per_negative_sample.copy()
     epoch_of_next_sample = epochs_per_sample.copy()
+
+    # Edges with epochs_per_sample > n_epochs - 1 (weight below about
+    # max / n_epochs) are never sampled, so drop them from the working copy.
+    # Negative samples hash an edge's index in the full graph (edge_ids), so
+    # the result is unchanged.
+    keep = epochs_per_sample <= n_epochs - 1
+    edge_ids = np.flatnonzero(keep).astype(np.int64)
+    epochs_per_sample = epochs_per_sample[keep]
+    epochs_per_negative_sample = epochs_per_negative_sample[keep]
+    epoch_of_next_negative_sample = epoch_of_next_negative_sample[keep]
+    epoch_of_next_sample = epoch_of_next_sample[keep]
 
     if tqdm_kwds is None:
         tqdm_kwds = {}
@@ -321,25 +1078,26 @@ def node_embedding(
 
     rng_val = random_state.randint(INT32_MAX, size=n_epochs)
 
-    if reproducible_flag:
-        csr_indptr = graph.indptr.astype(np.uint32)
-        csr_indices = graph.indices.astype(np.uint32)
-        updates = np.zeros_like(embedding)
-        node_order = np.arange(graph.shape[0], dtype=np.uint32)
-        gamma_schedule = np.linspace(0.5, 1.5, n_epochs)
-    else:
+    if optimizer == "legacy_hogwild":
         coo_graph = graph.tocoo()
-        head_u4 = coo_graph.row.astype(np.uint32)
-        tail_u4 = coo_graph.col.astype(np.uint32)
+        head_u4 = coo_graph.row[keep].astype(np.uint32)
+        tail_u4 = coo_graph.col[keep].astype(np.uint32)
         del coo_graph
+    else:
+        kept_before = np.concatenate([[0], np.cumsum(keep, dtype=np.int64)])
+        indptr = kept_before[graph.indptr]
+        indices = graph.indices[keep]
     n_vertices = np.uint32(graph.shape[0])
     block_size = max(1024, n_vertices // 8)
     dim = np.uint32(embedding.shape[1])
     alpha = np.float32(initial_alpha)
+    gamma_schedule = np.linspace(0.5, 1.5, n_epochs) * repulsion_strength
 
-    for n in tqdm(range(n_epochs), **tqdm_kwds):
-
-        if not reproducible_flag:
+    use_fast_kernel = optimizer == "momentum" and not (
+        gradient_cap == "tanh" or hard_negatives or use_lookup_table
+    )
+    if optimizer == "legacy_hogwild":
+        for n in tqdm(range(n_epochs), **tqdm_kwds):
             node_embedding_epoch(
                 embedding,
                 head_u4,
@@ -354,8 +1112,17 @@ def node_embedding(
                 epoch_of_next_sample,
                 n,
                 noise_level,
+                edge_ids,
             )
-        else:
+            alpha = np.float32(initial_alpha * (1.0 - (float(n) / float(n_epochs))))
+        return embedding
+
+    if use_fast_kernel:
+        csr_indptr = indptr.astype(np.uint32)
+        csr_indices = indices.astype(np.uint32)
+        updates = np.zeros_like(embedding)
+        node_order = np.arange(graph.shape[0], dtype=np.uint32)
+        for n in tqdm(range(n_epochs), **tqdm_kwds):
             node_embedding_epoch_repr(
                 embedding,
                 csr_indptr,
@@ -373,10 +1140,203 @@ def node_embedding(
                 gamma_schedule[n],
                 updates,
                 node_order,
+                edge_ids,
                 np.uint32(block_size),
             )
             updates *= (1.0 - alpha) ** 2 * 0.5
             random_state.shuffle(node_order)
-        alpha = np.float32(initial_alpha * (1.0 - (float(n) / float(n_epochs))))
+            alpha = np.float32(initial_alpha * (1.0 - (float(n) / float(n_epochs))))
+        return embedding
+
+    return _optimize_layout(
+        graph,
+        embedding,
+        indptr.astype(np.int64),
+        indices.astype(np.int32),
+        edge_ids,
+        epochs_per_sample,
+        epochs_per_negative_sample,
+        epoch_of_next_negative_sample,
+        epoch_of_next_sample,
+        rng_val,
+        gamma_schedule,
+        n_epochs,
+        optimizer=optimizer,
+        initial_alpha=initial_alpha,
+        adam_alpha=adam_alpha,
+        good_initialization=initial_embedding is not None,
+        noise_level=noise_level,
+        block_size=int(block_size),
+        tanh_cap=gradient_cap == "tanh",
+        use_lookup_table=use_lookup_table,
+        selection_range=selection_range,
+        neg_scale=neg_scale,
+        adapt_scale=(
+            negative_sample_scale is None
+            and negative_scale_adaptation_samples > 0
+            and hard_negatives
+            and optimizer == "adam"
+        ),
+        adaptation_samples=negative_scale_adaptation_samples,
+        exclude_graph_neighbors=exclude_graph_neighbors,
+        random_state=random_state,
+        tqdm_kwds=tqdm_kwds,
+    )
+
+
+def _optimize_layout(
+    graph,
+    embedding,
+    indptr,
+    indices,
+    edge_ids,
+    epochs_per_sample,
+    epochs_per_negative_sample,
+    epoch_of_next_negative_sample,
+    epoch_of_next_sample,
+    rng_val,
+    gamma_schedule,
+    n_epochs,
+    optimizer,
+    initial_alpha,
+    adam_alpha,
+    good_initialization,
+    noise_level,
+    block_size,
+    tanh_cap,
+    use_lookup_table,
+    selection_range,
+    neg_scale,
+    adapt_scale,
+    adaptation_samples,
+    exclude_graph_neighbors,
+    random_state,
+    tqdm_kwds,
+):
+    """The 'momentum' and 'adam' layouts with the optional UMAP 0.6 features
+    (``layout_epoch``)."""
+    n_vertices = embedding.shape[0]
+    hard_negatives = selection_range < n_vertices
+    if exclude_graph_neighbors:
+        # Exclude neighbours from the full graph, with sorted rows
+        exclusion_indptr = np.asarray(graph.indptr, dtype=np.int64)
+        exclusion_indices = np.asarray(graph.indices, dtype=np.int32)
+        if not csr_rows_sorted(exclusion_indptr, exclusion_indices):
+            sorted_graph = graph.tocsr(copy=True)
+            sorted_graph.sort_indices()
+            exclusion_indptr = np.asarray(sorted_graph.indptr, dtype=np.int64)
+            exclusion_indices = np.asarray(sorted_graph.indices, dtype=np.int32)
+    else:
+        exclusion_indptr, exclusion_indices = indptr, indices
+
+    updates = np.zeros_like(embedding)
+    node_order = np.arange(n_vertices, dtype=np.int64)
+    if optimizer == "adam":
+        adam_m = np.zeros_like(embedding)
+        adam_v = np.zeros_like(embedding)
+        alpha_schedule = adam_alpha_schedule(n_epochs, adam_alpha, good_initialization)
+        to_node_order = np.arange(n_vertices, dtype=np.int64)
+        block_size = n_vertices
+    else:
+        to_node_order = node_order
+    source_ranks = np.arange(n_vertices, dtype=np.int64)
+    if hard_negatives:
+        to_node_order, source_ranks = projection_order_and_source_ranks(
+            embedding, random_state
+        )
+    if adapt_scale:
+        scale_prior = neg_scale
+        force_ratio_anchor = -1.0
+        adaptation_random_state = np.random.RandomState(42)
+
+    attraction_table = (
+        make_attraction_table(float(noise_level))
+        if use_lookup_table
+        else np.zeros(1, dtype=np.float64)
+    )
+    repulsion_table = np.zeros(1, dtype=np.float64)
+    table_key = None
+    alpha = np.float32(initial_alpha)
+
+    for n in tqdm(range(n_epochs), **tqdm_kwds):
+        gamma = float(gamma_schedule[n])
+        if adapt_scale and 10 <= n <= n_epochs // 2 and n % 10 == 0:
+            force_ratio = sample_negative_force_ratio(
+                embedding,
+                to_node_order,
+                exclusion_indptr,
+                exclusion_indices,
+                selection_range,
+                gamma,
+                tanh_cap,
+                adaptation_random_state,
+                adaptation_samples,
+                5,
+                exclude_graph_neighbors,
+            )
+            if force_ratio_anchor < 0.0:
+                force_ratio_anchor = neg_scale / force_ratio
+            else:
+                raw_scale = np.clip(
+                    force_ratio_anchor * force_ratio, 0.5 * scale_prior, 2.0 * scale_prior
+                )
+                log_change = np.clip(
+                    np.log(raw_scale / neg_scale), np.log(0.9), np.log(1.1)
+                )
+                neg_scale *= float(np.exp(0.1 * log_change))
+        if use_lookup_table and tanh_cap and table_key != (gamma, neg_scale):
+            repulsion_table = make_repulsion_table(gamma, neg_scale)
+            table_key = (gamma, neg_scale)
+
+        layout_epoch(
+            embedding,
+            indptr,
+            indices,
+            edge_ids,
+            epochs_per_sample,
+            epochs_per_negative_sample,
+            epoch_of_next_negative_sample,
+            epoch_of_next_sample,
+            np.int64(n),
+            np.int64(rng_val[n]),
+            np.float32(noise_level),
+            np.float32(gamma),
+            np.float32(1.0) if optimizer == "adam" else alpha,
+            updates,
+            node_order,
+            np.int64(block_size),
+            optimizer != "adam",
+            to_node_order,
+            source_ranks,
+            np.int64(selection_range),
+            np.float32(neg_scale),
+            bool(exclude_graph_neighbors),
+            exclusion_indptr,
+            exclusion_indices,
+            bool(tanh_cap),
+            repulsion_table,
+            bool(use_lookup_table and tanh_cap),
+            attraction_table,
+            bool(use_lookup_table),
+        )
+        if optimizer == "adam":
+            adam_step(
+                embedding,
+                updates,
+                adam_m,
+                adam_v,
+                np.float32(alpha_schedule[n]),
+                np.float32(ADAM_BETA1),
+                np.float32(ADAM_BETA2),
+                np.int64(n),
+            )
+        else:
+            updates *= (1.0 - alpha) ** 2 * 0.5
+            random_state.shuffle(node_order)
+            alpha = np.float32(initial_alpha * (1.0 - (float(n) / float(n_epochs))))
+        if hard_negatives and n < n_epochs - 1:
+            to_node_order, source_ranks = projection_order_and_source_ranks(
+                embedding, random_state
+            )
 
     return embedding

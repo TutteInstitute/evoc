@@ -7,6 +7,13 @@ import numpy as np
 from .clustering_utilities import extract_clusters_by_id
 from ._numba_flags import FASTMATH_FLAGS
 from .graph_construction import smooth_knn_dist, smooth_knn_dist_serial
+from .node_embedding import (
+    ADAM_BETA1,
+    ADAM_BETA2,
+    ADAM_EPSILON,
+    attraction_coefficient,
+    tanh_repulsion_coefficient,
+)
 from .numba_kdtree import build_kdtree, parallel_tree_query
 
 ClusterHierarchy = namedtuple(
@@ -458,6 +465,188 @@ def refine_positions(
             states[i] = state
         positions[:] = updated
     return positions
+
+
+@numba.njit(parallel=True, fastmath=FASTMATH_FLAGS, cache=True)
+def refine_positions_layout(
+    positions,
+    indices,
+    weights,
+    embedding,
+    alphas,
+    noise_level,
+    negative_sample_rate,
+    seed,
+    gamma,
+    tanh_cap,
+    use_adam,
+):
+    """``refine_positions`` with the layout options of the fit.
+
+    ``alphas`` holds the learning rate of each epoch. The repulsion has
+    strength ``gamma`` and the fit's gradient cap (per-coordinate clipping or,
+    with ``tanh_cap``, the tanh soft cap). With ``use_adam`` each epoch sums a
+    point's weighted gradients and takes one Adam step (beta1 0.9, beta2 0.99,
+    epsilon 1e-4, lazy moments) instead of moving after every sample. Results
+    do not depend on the number of threads.
+    """
+    n, k = indices.shape
+    n_epochs = alphas.shape[0]
+    n_train = embedding.shape[0]
+    dim = embedding.shape[1]
+    n_neg = max(int(round(negative_sample_rate)), 0)
+    states = np.empty(n, dtype=np.uint64)
+    for i in range(n):
+        states[i] = np.uint64(seed) * np.uint64(0x9E3779B97F4A7C15) + np.uint64(i + 1)
+    updated = positions.copy()
+    adam_m = np.zeros_like(positions)
+    adam_v = np.zeros_like(positions)
+    for epoch in range(n_epochs):
+        alpha = alphas[epoch]
+        step = 1.0 if use_adam else alpha
+        for i in numba.prange(n):
+            if np.isnan(positions[i, 0]):
+                continue
+            current = updated[i]
+            grad = np.zeros(dim, dtype=np.float32)
+            state = states[i]
+            for j in range(k):
+                idx = indices[i, j]
+                if idx < 0 or weights[i, j] <= 0.0:
+                    continue
+                other = embedding[idx]
+                dist_squared = 0.0
+                for d in range(dim):
+                    diff = current[d] - other[d]
+                    dist_squared += diff * diff
+                if dist_squared > 0.0:
+                    grad_coeff = attraction_coefficient(dist_squared, noise_level)
+                    for d in range(dim):
+                        g = weights[i, j] * grad_coeff * (current[d] - other[d])
+                        if use_adam:
+                            grad[d] += g
+                        else:
+                            current[d] += g * step
+                for p in range(n_neg):
+                    state = _xorshift(state)
+                    other = embedding[np.int64(state % np.uint64(n_train))]
+                    dist_squared = 0.0
+                    for d in range(dim):
+                        diff = current[d] - other[d]
+                        dist_squared += diff * diff
+                    if tanh_cap:
+                        if dist_squared > 0.0:
+                            grad_coeff = tanh_repulsion_coefficient(
+                                dist_squared, gamma, 1.0
+                            )
+                            for d in range(dim):
+                                g = weights[i, j] * grad_coeff * (current[d] - other[d])
+                                if use_adam:
+                                    grad[d] += g
+                                else:
+                                    current[d] += g * step
+                    elif dist_squared > 1e-2:
+                        grad_coeff = (
+                            gamma * 4.0 / ((1.0 + 0.25 * dist_squared) * dist_squared)
+                        )
+                        for d in range(dim):
+                            grad_d = grad_coeff * (current[d] - other[d])
+                            if grad_d > 4.0:
+                                grad_d = 4.0
+                            elif grad_d < -4.0:
+                                grad_d = -4.0
+                            if use_adam:
+                                grad[d] += weights[i, j] * grad_d
+                            else:
+                                current[d] += weights[i, j] * grad_d * step
+            if use_adam:
+                for d in range(dim):
+                    if grad[d] != 0.0:
+                        adam_m[i, d] = ADAM_BETA1 * adam_m[i, d] + (1.0 - ADAM_BETA1) * grad[d]
+                        adam_v[i, d] = (
+                            ADAM_BETA2 * adam_v[i, d] + (1.0 - ADAM_BETA2) * grad[d] * grad[d]
+                        )
+                        m_est = adam_m[i, d] / (1.0 - ADAM_BETA1 ** (epoch + 1))
+                        v_est = adam_v[i, d] / (1.0 - ADAM_BETA2 ** (epoch + 1))
+                        current[d] += alpha * m_est / (np.sqrt(v_est) + ADAM_EPSILON)
+            states[i] = state
+        positions[:] = updated
+    return positions
+
+
+def refine_adam_alphas(n_epochs, initial_alpha, adam_alpha=1.0):
+    """Adam learning rates for refining positions: the post-warm-up part of
+    the fit's schedule (0.2 decaying linearly to 0.05, times ``adam_alpha``),
+    scaled by ``initial_alpha`` relative to the fit's momentum rate of 0.1."""
+    if n_epochs <= 0:
+        return np.zeros(0, dtype=np.float64)
+    frac = np.arange(n_epochs, dtype=np.float64) / n_epochs
+    return (initial_alpha / 0.1) * adam_alpha * (0.15 * (1.0 - frac) + 0.05)
+
+
+def layout_options(params):
+    """The fit's ``node_embedding_kwds`` (empty for default and older fits)."""
+    return dict(params.get("node_embedding_kwds") or {})
+
+
+def refine_like_fit(
+    positions,
+    indices,
+    weights,
+    embedding,
+    n_epochs,
+    initial_alpha,
+    noise_level,
+    negative_sample_rate,
+    seed,
+    layout=None,
+):
+    """Refine positions with the optimizer and repulsion the fit used.
+
+    ``layout`` is the fit's ``node_embedding_kwds``. Fits with the default
+    layout (or an older fit without the record) use ``refine_positions``
+    unchanged. Otherwise the repulsion strength and gradient cap are the
+    fit's, and an Adam fit is refined with Adam steps
+    (``refine_adam_alphas``). Hard-negative mining is a fit-time sampling
+    scheme, so refinement samples negatives uniformly at full strength.
+    """
+    layout = layout or {}
+    optimizer = layout.get("optimizer")
+    tanh_cap = layout.get("gradient_cap", "clip") == "tanh"
+    strength = float(layout.get("repulsion_strength", 1.0))
+    if optimizer != "adam" and not tanh_cap and strength == 1.0:
+        return refine_positions(
+            positions,
+            indices,
+            weights,
+            embedding,
+            n_epochs,
+            initial_alpha,
+            noise_level,
+            negative_sample_rate,
+            seed,
+        )
+    if optimizer == "adam":
+        alphas = refine_adam_alphas(
+            n_epochs, initial_alpha, float(layout.get("adam_alpha", 1.0))
+        )
+    else:
+        alphas = initial_alpha * (
+            1.0 - np.arange(max(n_epochs, 0), dtype=np.float64) / max(n_epochs, 1)
+        )
+    return refine_positions_layout(
+        positions,
+        indices,
+        weights,
+        embedding,
+        alphas,
+        noise_level,
+        negative_sample_rate,
+        seed,
+        strength,
+        tanh_cap,
+        optimizer == "adam",
+    )
 
 
 @numba.njit(parallel=True, cache=True)
