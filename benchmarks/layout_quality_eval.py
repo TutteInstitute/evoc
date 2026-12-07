@@ -66,6 +66,7 @@ from sklearn.metrics import (
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fit_stage_bench import (  # noqa: E402
     StageRecorder,
+    compute_init,
     add_common_args,
     build_graph_and_init,
     clustering_kwargs,
@@ -233,8 +234,28 @@ STAGES["fine-epochs"] = [
      "repulsion_strength": 2.0, "adam_alpha": 2.0, "negative_selection_range": 0.25,
      "n_epochs": 100},
 ]
+# Initializations (on the current defaults): EVoC's label propagation
+# ('default') against UMAP's recursive init and its options, and fewer
+# layout epochs with each
+STAGES["init"] = [
+    {"name": "recursive", "init": "recursive"},
+    {"name": "recursive-r2", "init": "recursive", "init_kwds": {"coarsening_ratio": 2}},
+    {"name": "recursive-r3", "init": "recursive", "init_kwds": {"coarsening_ratio": 3}},
+    {"name": "recursive-sqrt", "init": "recursive", "init_kwds": {"first_level": "sqrt"}},
+    {"name": "recursive-t256", "init": "recursive",
+     "init_kwds": {"base_init_threshold": 256}},
+    {"name": "recursive-noprocrustes", "init": "recursive",
+     "init_kwds": {"procrustes": False}},
+    {"name": "recursive-fuzzy", "init": "recursive",
+     "init_kwds": {"coarse_layout_weights": "fuzzy_union"}},
+    {"name": "recursive-randomhubs", "init": "recursive",
+     "init_kwds": {"hub_selection": "random"}},
+    {"name": "default-e100", "n_epochs": 100},
+    {"name": "recursive-e100", "init": "recursive", "n_epochs": 100},
+    {"name": "recursive-e50", "init": "recursive", "n_epochs": 50},
+]
 DEFAULT_CONFIGS = [{"name": "default"}] + STAGES["a"] + STAGES["b"]
-RESERVED = ("name", "cluster")
+RESERVED = ("name", "cluster", "init", "init_kwds")
 
 
 # --------------------------------------------------------------------- configs
@@ -379,11 +400,38 @@ def seed_agreement(per_seed_layers, y):
 
 
 # ------------------------------------------------------------------------ main
-def run_layout(prep, rs_state, params, config):
+def init_for(prep, rs_state, params, config, X, cache, default_init_time):
+    """The initialization and the random state after it for ``config``: the
+    shared label-propagation init unless the config sets ``"init"`` (and
+    ``"init_kwds"``), which is then computed from the state before the init
+    (as ``evoc_clusters`` would) and cached per seed."""
+    method = config.get("init", params.get("node_embedding_init", "label_prop"))
+    kwds = config.get("init_kwds", {})
+    if method == params.get("node_embedding_init", "label_prop") and not kwds:
+        return prep["init"], rs_state, default_init_time
+    key = (method, json.dumps(kwds, sort_keys=True))
+    if key not in cache:
+        random_state = np.random.RandomState()
+        random_state.set_state(prep["state_before_init"])
+        start = time.perf_counter()
+        init = compute_init(
+            prep["graph"], X, prep["n_components"], random_state, params,
+            method=method, init_kwds=kwds,
+        )
+        cache[key] = (init, random_state.get_state(), time.perf_counter() - start)
+    return cache[key]
+
+
+def run_layout(prep, rs_state, params, config, X=None, cache=None, default_init_time=np.nan):
+    init, rs_state, init_time = (
+        (prep["init"], rs_state, default_init_time)
+        if X is None
+        else init_for(prep, rs_state, params, config, X, cache, default_init_time)
+    )
     random_state = np.random.RandomState()
     random_state.set_state(rs_state)
     kwargs = embedding_kwargs(
-        prep["n_components"], prep["init"].copy(), random_state, params
+        prep["n_components"], None if init is None else init.copy(), random_state, params
     )
     kwargs.update({k: v for k, v in config.items() if k not in RESERVED})
     start = time.perf_counter()
@@ -392,9 +440,25 @@ def run_layout(prep, rs_state, params, config):
     cluster_args = clustering_kwargs(params)
     cluster_args.update(config.get("cluster", {}))
     start = time.perf_counter()
-    layers = cluster_embedding(embedding, **cluster_args)[0]
+    layers, _, persistence = cluster_embedding(embedding, **cluster_args)[:3]
     cluster_time = time.perf_counter() - start
-    return embedding, layers, layout_time, cluster_time
+    return dict(
+        embedding=embedding,
+        layers=layers,
+        persistence=persistence,
+        init=init,
+        init_time=init_time,
+        layout_time=layout_time,
+        cluster_time=cluster_time,
+    )
+
+
+def init_quality(y, init, params):
+    """Clustering quality of the initialization itself (before the layout)."""
+    if init is None:
+        return None
+    layers = cluster_embedding(np.ascontiguousarray(init), **clustering_kwargs(params))[0]
+    return label_scores(y, layers[closest_layer(y, layers)], ami=True)
 
 
 def prepare(X, seed, params, recorder=None):
@@ -412,9 +476,11 @@ def bench_dataset(spec, args, params, configs):
         rows = np.random.RandomState(12345).choice(
             X.shape[0], min(3000, X.shape[0]), replace=False
         )
-        prep, state = prepare(np.ascontiguousarray(X[rows]), 12345, params)
+        Xw = np.ascontiguousarray(X[rows])
+        prep, state = prepare(Xw, 12345, params)
+        cache = {}
         for config in configs:
-            run_layout(prep, state, params, config)
+            run_layout(prep, state, params, config, Xw, cache)
         print(f"  warm-up {time.perf_counter() - start:.1f}s", flush=True)
 
     runs, prep_rows = [], []
@@ -423,11 +489,24 @@ def bench_dataset(spec, args, params, configs):
         recorder = StageRecorder()
         prep, state = prepare(X, seed, params, recorder)
         prep_rows.append(recorder.times)
+        cache = {}
         for config in configs:
-            embedding, layers, layout_time, cluster_time = run_layout(
-                prep, state, params, config
+            out = run_layout(
+                prep, state, params, config, X, cache,
+                recorder.times.get("label_propagation_init", np.nan),
             )
+            embedding, layers = out["embedding"], out["layers"]
+            layout_time, cluster_time = out["layout_time"], out["cluster_time"]
             metrics = evaluate(y, embedding, layers, prep["nn_inds"])
+            auto = int(np.argmax(out["persistence"])) if len(layers) > 1 else 0
+            metrics["auto_layer"] = auto
+            metrics["auto"] = label_scores(y, layers[auto])
+            metrics["init_time"] = out["init_time"]
+            metrics["graph_time"] = sum(
+                recorder.times.get(k, 0.0) for k in ("knn_graph", "neighbor_graph_matrix")
+            )
+            if args.init_quality:
+                metrics["init_quality"] = init_quality(y, out["init"], params)
             layers_by_config[config["name"]].append(layers)
             runs.append(
                 dict(
@@ -515,6 +594,11 @@ def main():
         "list of dicts (default: the built-in grid)",
     )
     parser.add_argument("--names", nargs="*", default=None, help="only these configs")
+    parser.add_argument(
+        "--init-quality",
+        action="store_true",
+        help="also cluster each initialization before the layout and score it",
+    )
     parser.add_argument(
         "--node-embedding-dim",
         type=int,

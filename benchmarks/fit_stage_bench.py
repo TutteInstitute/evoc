@@ -72,6 +72,7 @@ from evoc.clustering_utilities import find_duplicates  # noqa: E402
 from evoc.graph_construction import neighbor_graph_matrix  # noqa: E402
 from evoc.knn_graph import knn_graph  # noqa: E402
 from evoc.label_propagation import label_propagation_init  # noqa: E402
+from evoc.recursive_init import recursive_init  # noqa: E402
 from evoc.node_embedding import node_embedding  # noqa: E402
 
 STAGES = [
@@ -263,8 +264,28 @@ def build_graph_and_init(X, random_state, params, stage=_null_stage):
             p["symmetrize_graph"],
         )
     n_components = p["node_embedding_dim"] or min(max(p["n_neighbors"] // 4, 4), 15)
+    state_before_init = random_state.get_state()
+    # The stage keeps its name whichever initialization runs
     with stage("label_propagation_init"):
-        init = label_propagation_init(
+        init = compute_init(graph, X, n_components, random_state, p)
+    return dict(
+        nn_inds=nn_inds,
+        nn_dists=nn_dists,
+        graph=graph,
+        init=init,
+        n_components=n_components,
+        state_before_init=state_before_init,
+    )
+
+
+def compute_init(graph, X, n_components, random_state, params, method=None, init_kwds=None):
+    """The node-embedding initialization ``evoc_clusters`` computes:
+    ``method`` (default ``params["node_embedding_init"]``) is 'label_prop',
+    'recursive' or None."""
+    p = params
+    method = p.get("node_embedding_init", "label_prop") if method is None else method
+    if method == "label_prop":
+        return label_propagation_init(
             graph,
             n_components=n_components,
             approx_n_parts=np.clip(int(8 * np.sqrt(X.shape[0])), 256, 16384),
@@ -275,13 +296,13 @@ def build_graph_and_init(X, random_state, params, stage=_null_stage):
             data=X,
             n_label_prop_iter=p["n_label_prop_iter"],
         )
-    return dict(
-        nn_inds=nn_inds,
-        nn_dists=nn_dists,
-        graph=graph,
-        init=init,
-        n_components=n_components,
-    )
+    if method == "recursive":
+        kwds = dict(p.get("node_embedding_init_kwds") or {})
+        kwds.update(init_kwds or {})
+        return recursive_init(
+            graph, X, n_components, random_state, noise_level=p["noise_level"], **kwds
+        )
+    return None
 
 
 def embedding_kwargs(n_components, init, random_state, params):
