@@ -407,6 +407,54 @@ class SearchIndex:
         self._init_search()
 
 
+# Search options an EVoC model takes through ``prediction_data`` (a dict)
+SEARCH_OPTIONS = ("search_quantization", "candidate_width")
+DEFAULT_SEARCH_QUANTIZATION = None
+
+
+def search_options(prediction_data, data_dtype=None):
+    """``(quantization, candidate_width)`` for an EVoC model's search index.
+
+    ``prediction_data`` is the model's ``prediction_data`` parameter: a bool
+    (default options) or a dict with any of ``SEARCH_OPTIONS``:
+    ``search_quantization`` (None, "sq8" or "sq4"; see :class:`SearchIndex`)
+    and ``candidate_width`` (None or a positive int; see
+    :meth:`SearchIndex.query`). With ``data_dtype`` the quantization is also
+    checked against the kind of data.
+    """
+    if not isinstance(prediction_data, dict):
+        return DEFAULT_SEARCH_QUANTIZATION, None
+    unknown = sorted(set(prediction_data) - set(SEARCH_OPTIONS))
+    if unknown:
+        raise ValueError(
+            f"Unknown prediction_data options {unknown}; supported options are "
+            f"{', '.join(SEARCH_OPTIONS)}"
+        )
+    quantization = prediction_data.get(
+        "search_quantization", DEFAULT_SEARCH_QUANTIZATION
+    )
+    if quantization is not None and quantization not in QUANTIZATION_MODES:
+        raise ValueError(
+            "search_quantization should be None, 'sq8' or 'sq4', not "
+            f"{quantization!r}"
+        )
+    candidate_width = prediction_data.get("candidate_width", None)
+    if candidate_width is not None:
+        if (
+            isinstance(candidate_width, bool)
+            or not isinstance(candidate_width, (int, np.integer))
+            or candidate_width < 1
+        ):
+            raise ValueError(
+                f"candidate_width should be None or a positive int, not "
+                f"{candidate_width!r}"
+            )
+        candidate_width = int(candidate_width)
+    if data_dtype is not None:
+        _check_quantization(quantization, _input_kind(data_dtype))
+    return quantization, candidate_width
+
+
 def _check_quantization(quantization, input_dtype):
     if quantization is None:
         return None
