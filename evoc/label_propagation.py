@@ -1,8 +1,7 @@
 import numpy as np
 import numba
 
-from scipy.sparse import csr_matrix
-from sklearn.preprocessing import normalize
+from scipy.sparse import csr_matrix, issparse
 from sklearn.decomposition import PCA
 from sklearn.manifold import SpectralEmbedding, MDS
 
@@ -246,50 +245,13 @@ def coarse_graph(graph, labels, fuzzy=False):
     return result
 
 
-@numba.njit(fastmath=True, parallel=True, cache=True)
-def label_prop_iteration(
-    indptr,
-    indices,
-    data,
-    labels,
-    rng_state,
-):
-    n_rows = indptr.shape[0] - 1
-    result = labels.copy()
-
-    for i in numba.prange(n_rows):
-        current_l = labels[i]
-        if current_l >= 0:
-            continue
-        local_rng_state = rng_state + i
-        votes = {}
-        for k in range(indptr[i], indptr[i + 1]):
-            j = indices[k]
-            l = labels[j]
-            if l in votes:
-                votes[l] += data[k]
-            else:
-                votes[l] = data[k]
-
-        max_vote = 1
-        tie_count = 1
-        for l in votes:
-            if l == -1:
-                continue
-            elif votes[l] > max_vote:
-                max_vote = votes[l]
-                result[i] = l
-                tie_count = 1
-            elif votes[l] == max_vote:
-                tie_count += 1
-                if current_l == -1:
-                    result[i] = l
-                elif tau_rand(local_rng_state) < 1.0 / tie_count:
-                    result[i] = l
-            else:
-                continue
-
-    return result
+def label_prop_iteration(indptr, indices, data, labels, rng_state):
+    """One round of label propagation on the fuzzy graph: each unlabelled node
+    takes the label whose neighbours hold the largest total weight if that
+    exceeds 1 (on equal totals, the label met last among its edges). This is
+    :func:`label_prop_iteration_share` with ``absolute=1``; it gives the same
+    labels as the earlier dict-per-node kernel."""
+    return label_prop_iteration_share(indptr, indices, data, labels, rng_state, 0.0, 1.0)
 
 
 @numba.njit(fastmath=True, parallel=True, cache=True)
@@ -336,36 +298,55 @@ def original_label_prop_iteration(
     return result
 
 
+_OUTLIER_SEARCH_STEPS = 64
+
+
 @numba.njit(cache=True)
 def label_outliers(indptr, indices, labels, rng_state):
+    """Label the nodes left unlabelled, in place: each takes the label of the
+    first labelled node met by a depth-first search of at most 64 steps from
+    it, or failing that a random label.
+
+    Deliberately serial: nodes are visited in order and a search may end at
+    a node labelled earlier in the same pass, so the result depends on that
+    order but not on the thread count. Few nodes are still unlabelled after
+    label propagation (about 2% on DBpedia), so the pass takes milliseconds."""
     n_rows = indptr.shape[0] - 1
     num_labels = max(labels.max() + 1, 1)
+    stack = np.empty(64, dtype=np.int64)
+    local_rng_state = np.empty_like(rng_state)
 
-    for i in numba.prange(n_rows):
-        local_rng_state = rng_state + i
-        if labels[i] < 0:
+    for i in range(n_rows):
+        if labels[i] >= 0:
+            continue
+        stack[0] = i
+        stack_size = 1
+        unlabelled = True
+        n_iter = 0
 
-            node_queue = [i]
-            unlabelled = True
-            n_iter = 0
+        while unlabelled and n_iter < _OUTLIER_SEARCH_STEPS and stack_size > 0:
+            n_iter += 1
+            stack_size -= 1
+            current_node = stack[stack_size]
+            for k in range(indptr[current_node], indptr[current_node + 1]):
+                j = indices[k]
+                if labels[j] >= 0:
+                    labels[i] = labels[j]
+                    unlabelled = False
+                    break
+                if stack_size == stack.shape[0]:
+                    grown = np.empty(2 * stack.shape[0], dtype=np.int64)
+                    grown[:stack_size] = stack
+                    stack = grown
+                stack[stack_size] = j
+                stack_size += 1
 
-            while unlabelled and n_iter < 64 and len(node_queue) > 0:
-
-                n_iter += 1
-                current_node = node_queue.pop()
-                for k in range(indptr[current_node], indptr[current_node + 1]):
-                    j = indices[k]
-                    if labels[j] >= 0:
-                        labels[i] = labels[j]
-                        unlabelled = False
-                        break
-                    else:
-                        node_queue.append(j)
-
-            # Only fall back to a random label if the search found none: a
-            # label found on the last allowed step must not be overwritten.
-            if unlabelled:
-                labels[i] = tau_rand_int(local_rng_state) % num_labels
+        # Only fall back to a random label if the search found none: a
+        # label found on the last allowed step must not be overwritten.
+        if unlabelled:
+            for s in range(rng_state.shape[0]):
+                local_rng_state[s] = rng_state[s] + i
+            labels[i] = tau_rand_int(local_rng_state) % num_labels
 
     return labels
 
@@ -389,16 +370,28 @@ def remap_labels(labels):
     return labels
 
 
+@numba.njit(cache=True)
+def _place_seeds(labels, seeds):
+    for i in range(seeds.shape[0]):
+        labels[seeds[i]] = i
+    return labels
+
+
 def label_prop_loop(
     indptr, indices, data, labels, random_state, n_iter=20, approx_n_parts=2048
 ):
     rng_state = random_state.randint(INT32_MIN, INT32_MAX, 3).astype(np.int64)
-    for i in range(approx_n_parts):  # range(int(1.25 * approx_n_parts)):
-        labels[random_state.randint(labels.shape[0])] = i
+    # One draw per part (the same draws as one scalar randint per part); a
+    # later part takes over a node drawn twice
+    seeds = random_state.randint(labels.shape[0], size=approx_n_parts)
+    labels = _place_seeds(labels, seeds)
 
+    scratch = label_prop_scratch(indptr, labels, data.dtype)
+    spare = np.empty_like(labels)
     for i in range(n_iter):
-        new_labels = label_prop_iteration(indptr, indices, data, labels, rng_state)
-        labels = new_labels
+        labels, spare = label_prop_iteration_share_into(
+            indptr, indices, data, labels, spare, rng_state, 0.0, 1.0, *scratch
+        ), labels
 
     labels = label_outliers(indptr, indices, labels, rng_state)
     return remap_labels(labels)
@@ -421,6 +414,150 @@ def original_label_prop_loop(
     return remap_labels(labels)
 
 
+# ------------------------------------------------- partition reductions
+def reduced_graph(graph, partition, inv_sqrt_sizes):
+    """The graph between the parts of ``partition``: the weight from part P to
+    part Q is the sum of the weights from P to Q over sqrt(|P|), clipped to
+    [0, 1], in float32 (``N.T @ graph @ B`` for the partition indicator B and
+    its column-normalised N)."""
+    summed = coarse_graph(graph, partition)
+    row_scale = np.repeat(inv_sqrt_sizes, np.diff(summed.indptr))
+    data = np.clip(summed.data * row_scale, 0.0, 1.0).astype(np.float32)
+    return csr_matrix((data, summed.indices, summed.indptr), shape=summed.shape)
+
+
+_EXPAND_CHUNKS = 256
+
+
+@numba.njit(parallel=True, cache=True)
+def _partition_expand(
+    indptr, indices, data, labels, part_weights, coarse_layout, symmetric
+):
+    """Each node's position: the mean of its own part's position and of its
+    neighbours' parts' positions weighted by ``w_ij * w_ji *
+    part_weights[part(j)]``. With ``symmetric`` the graph is taken to be
+    symmetric (``w_ji = w_ij``); otherwise ``w_ji`` is found by binary search
+    in row j, which needs sorted indices."""
+    n_rows = indptr.shape[0] - 1
+    n_components = coarse_layout.shape[1]
+    result = np.empty((n_rows, n_components), dtype=np.float32)
+    if n_rows == 0:
+        return result
+    n_chunks = min(n_rows, _EXPAND_CHUNKS)
+    chunk_size = (n_rows + n_chunks - 1) // n_chunks
+    for chunk in numba.prange(n_chunks):
+        position = np.empty(n_components, dtype=np.float64)
+        for row in range(chunk * chunk_size, min((chunk + 1) * chunk_size, n_rows)):
+            position[:] = 0.0
+            total_weight = 0.0
+            for edge in range(indptr[row], indptr[row + 1]):
+                col = indices[edge]
+                forward = np.float64(data[edge])
+                if symmetric:
+                    backward = forward
+                else:
+                    lo = indptr[col]
+                    hi = indptr[col + 1]
+                    while lo < hi:
+                        mid = (lo + hi) // 2
+                        if indices[mid] < row:
+                            lo = mid + 1
+                        else:
+                            hi = mid
+                    backward = 0.0
+                    if lo < indptr[col + 1] and indices[lo] == row:
+                        backward = np.float64(data[lo])
+                part = labels[col]
+                weight = forward * backward * part_weights[part]
+                total_weight += weight
+                for component in range(n_components):
+                    position[component] += weight * coarse_layout[part, component]
+            own = labels[row]
+            for component in range(n_components):
+                value = 0.0
+                if total_weight > 0.0:
+                    value = position[component] / total_weight
+                result[row, component] = 0.5 * (value + coarse_layout[own, component])
+    return result
+
+
+def partition_expander(graph, partition, inv_sqrt_sizes, coarse_layout, symmetric=False):
+    """Expand ``coarse_layout`` onto the nodes of ``graph`` (float32): the
+    mean of each node's own part's position and its neighbours' parts'
+    positions weighted by ``w_ij * w_ji / sqrt(|part(j)|)``, which is
+    ``(normalize(graph.multiply(graph.T) @ N, "l1") + normalize(N, "l1")) @
+    coarse_layout / 2`` for the column-normalised partition indicator N."""
+    if not symmetric and not graph.has_sorted_indices:
+        graph = graph.sorted_indices()
+    return _partition_expand(
+        graph.indptr,
+        graph.indices,
+        graph.data,
+        partition,
+        inv_sqrt_sizes,
+        np.ascontiguousarray(coarse_layout, dtype=np.float32),
+        symmetric,
+    )
+
+
+# Row chunks of the weighted part sums: at most this many, each with a
+# float64 partial of n_parts x n_features, together at most this many bytes
+_PART_SUM_CHUNKS = 32
+_PART_SUM_SCRATCH = 1 << 26
+
+
+@numba.njit(parallel=True, cache=True)
+def _weighted_part_sums(data, row_parts, row_weights, n_parts, n_chunks):
+    """``sum(row_weights[r] * data[r])`` over the rows r of each part, in
+    float64: ``n_chunks`` row chunks in parallel, each summed in row order,
+    then the chunks in order (so the result does not depend on the thread
+    count)."""
+    n_rows, n_features = data.shape
+    chunk_size = (n_rows + n_chunks - 1) // n_chunks
+    partial = np.zeros((n_chunks, n_parts, n_features), dtype=np.float64)
+    for chunk in numba.prange(n_chunks):
+        for row in range(chunk * chunk_size, min((chunk + 1) * chunk_size, n_rows)):
+            part = row_parts[row]
+            weight = row_weights[row]
+            for feature in range(n_features):
+                partial[chunk, part, feature] += weight * np.float64(data[row, feature])
+    result = np.zeros((n_parts, n_features), dtype=np.float64)
+    for chunk in range(n_chunks):
+        result += partial[chunk]
+    return result
+
+
+def compose_data_map(data_map, partition, part_sizes):
+    """Each data row's node and weight one level coarser: a row's weight is
+    divided by the size of the part its node joins, so the final weights
+    average the data level by level (the mean of the parts' means)."""
+    inverse_sizes = 1.0 / part_sizes.astype(np.float64)
+    if data_map is None:
+        return partition, inverse_sizes[partition]
+    row_parts, row_weights = data_map
+    row_parts = partition[row_parts]
+    return row_parts, row_weights * inverse_sizes[row_parts]
+
+
+def reduce_data(data, data_map, n_nodes):
+    """The data averaged onto ``n_nodes`` coarse nodes with the weights of
+    ``data_map`` (float64), without a float64 copy of dense data."""
+    if data_map is None or data is None:
+        return data
+    row_parts, row_weights = data_map
+    if issparse(data):
+        reducer = csr_matrix(
+            (row_weights, (row_parts, np.arange(row_parts.shape[0]))),
+            shape=(n_nodes, row_parts.shape[0]),
+        )
+        return np.asarray((reducer @ data).todense())
+    data = np.asarray(data)
+    partial_bytes = 8 * n_nodes * max(data.shape[1], 1)
+    max_chunks = min(_PART_SUM_CHUNKS, max(data.shape[0], 1))
+    n_chunks = int(np.clip(_PART_SUM_SCRATCH // partial_bytes, 1, max_chunks))
+    return _weighted_part_sums(data, row_parts, row_weights, n_nodes, n_chunks)
+
+
 def label_propagation_init(
     graph,
     n_label_prop_iter=20,
@@ -436,6 +573,9 @@ def label_propagation_init(
     base_init="pca",
     base_init_threshold=64,
     upscaling="partition_expander",
+    symmetric_graph=False,
+    *,
+    _data_map=None,
 ):
     """Initialize a node embedding using label propagation on a sparse graph.
 
@@ -495,6 +635,12 @@ def label_propagation_init(
         'partition_expander' uses a fast expansion method, 'node_embedding' uses
         full node embedding (slower but potentially better quality).
 
+    symmetric_graph : bool, default=False
+        Whether ``graph`` is known to be symmetric (as the fuzzy graph of
+        ``neighbor_graph_matrix`` with ``symmetrize=True`` is). The expansion
+        weights ``w_ij * w_ji`` are then ``w_ij ** 2``; otherwise ``w_ji`` is
+        looked up in the graph.
+
     Returns
     -------
     embedding : array-like of shape (n_vertices, n_components)
@@ -504,6 +650,8 @@ def label_propagation_init(
         random_state = np.random.RandomState()
 
     if graph.shape[0] < base_init_threshold:
+        if base_init != "random":
+            data = reduce_data(data, _data_map, graph.shape[0])
         if base_init == "random":
             result = random_state.normal(
                 loc=0.0, scale=1.0, size=(graph.shape[0], n_components)
@@ -558,23 +706,21 @@ def label_propagation_init(
         n_label_prop_iter,
         approx_n_parts,
     )
-    base_reduction_map = csr_matrix(
-        (np.ones(partition.shape[0]), partition, np.arange(partition.shape[0] + 1)),
-        shape=(partition.shape[0], partition.max() + 1),
-    )
-    normalized_reduction_map = normalize(base_reduction_map, axis=0, norm="l2")
-    data_reducer = normalize(normalized_reduction_map.T, norm="l1")
-    if data is not None:
-        reduced_data = data_reducer @ data
-    else:
-        reduced_data = None
-
-    reduced_graph = normalized_reduction_map.T * graph * base_reduction_map
-    reduced_graph.data = np.clip(reduced_graph.data, 0.0, 1.0)
+    n_parts = partition.max() + 1
+    part_sizes = np.bincount(partition, minlength=n_parts)
+    inv_sqrt_sizes = 1.0 / np.sqrt(part_sizes.astype(np.float64))
+    coarse = reduced_graph(graph, partition, inv_sqrt_sizes)
 
     if recursive_init:
+        # The data is only used by the base case: track which rows (and with
+        # what weights) make up each coarse node instead of averaging the
+        # data at every level
+        if data is not None and base_init != "random":
+            reduced_data_map = compose_data_map(_data_map, partition, part_sizes)
+        else:
+            reduced_data_map = None
         reduced_init = label_propagation_init(
-            reduced_graph,
+            coarse,
             n_label_prop_iter=n_label_prop_iter,
             n_embedding_epochs=min(255, n_embedding_epochs),
             approx_n_parts=approx_n_parts // 4,
@@ -583,17 +729,19 @@ def label_propagation_init(
             random_scale=random_scale,
             noise_level=noise_level,
             random_state=random_state,
-            data=reduced_data,
+            data=data,
             recursive_init=True,
             upscaling=upscaling,
             base_init=base_init,
             base_init_threshold=base_init_threshold,
+            symmetric_graph=False,
+            _data_map=reduced_data_map,
         )
     else:
         reduced_init = None
 
     reduced_layout = node_embedding(
-        reduced_graph,
+        coarse,
         n_components,
         n_embedding_epochs,
         verbose=False,
@@ -604,21 +752,13 @@ def label_propagation_init(
     )
 
     if upscaling == "partition_expander":
-        data_expander = normalize(
-            (graph.multiply(graph.T)) @ normalized_reduction_map, norm="l1"
+        result = partition_expander(
+            graph, partition, inv_sqrt_sizes, reduced_layout, symmetric_graph
         )
-        result = (
-            data_expander @ reduced_layout
-            + normalize(normalized_reduction_map, norm="l1") @ reduced_layout
-        ) / 2.0
     elif upscaling == "jitter_expander":
-        data_expander = normalize(
-            (graph.multiply(graph.T)) @ normalized_reduction_map, norm="l1"
+        expanded = partition_expander(
+            graph, partition, inv_sqrt_sizes, reduced_layout, symmetric_graph
         )
-        expanded = (
-            data_expander @ reduced_layout
-            + normalize(normalized_reduction_map, norm="l1") @ reduced_layout
-        ) / 2.0
         jittered = reduced_layout[partition]
         jittered += random_state.normal(
             scale=random_scale / 4.0, size=(partition.shape[0], reduced_layout.shape[1])
@@ -630,5 +770,7 @@ def label_propagation_init(
             scale=random_scale, size=(partition.shape[0], reduced_layout.shape[1])
         )
 
-    result = (scaling * (result - result.mean(axis=0))).astype(np.float32)
+    result = (scaling * (result - result.mean(axis=0, dtype=np.float64))).astype(
+        np.float32
+    )
     return result
