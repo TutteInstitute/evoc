@@ -39,40 +39,56 @@ def _gather_votes(
     return n_votes
 
 
-@numba.njit(inline="always")
-def _vote_scratch(indptr, labels):
-    max_degree = 0
-    for row in range(indptr.shape[0] - 1):
-        max_degree = max(max_degree, indptr[row + 1] - indptr[row])
-    label_min = min(labels.min(), -1)
-    n_slots = labels.max() - label_min + 1
-    return max_degree, label_min, n_slots
+def label_prop_scratch(indptr, labels, data_dtype):
+    """Per-chunk scratch for :func:`label_prop_iteration_share`, allocated
+    once per label propagation run: an int32 slot table over the label range
+    (all -1 between rows) and vote buffers of the maximum degree. Label
+    propagation only copies existing labels, so the range of ``labels`` (and
+    the scratch) stays valid over the run."""
+    n_rows = indptr.shape[0] - 1
+    n_chunks = max(1, min(n_rows, _LABEL_PROP_CHUNKS))
+    max_degree = int(np.max(np.diff(indptr))) if n_rows > 0 else 0
+    label_min = min(int(labels.min()), -1) if n_rows > 0 else -1
+    label_max = int(labels.max()) if n_rows > 0 else -1
+    n_slots = label_max - label_min + 1
+    return (
+        np.full((n_chunks, n_slots), -1, dtype=np.int32),
+        np.empty((n_chunks, max(max_degree, 1)), dtype=labels.dtype),
+        np.empty((n_chunks, max(max_degree, 1)), dtype=data_dtype),
+        label_min,
+    )
 
 
 @numba.njit(fastmath=FASTMATH_FLAGS, parallel=True, cache=True)
-def label_prop_iteration_share(indptr, indices, data, labels, rng_state, share, absolute):
-    """One round of label propagation for the unlabelled nodes.
-
-    A node joins the label whose neighbours hold the largest total weight if
-    that exceeds ``absolute`` (UMAP's rule on the fuzzy graph, with
-    ``absolute=1``) or, with ``absolute < 0``, ``share`` of the node's total
-    edge weight (for transition-weighted coarse graphs, whose weights are
-    normalised per part). Votes are gathered in a per-thread slot table
-    rather than a dict per node (UMAP 7c9a592)."""
+def label_prop_iteration_share_into(
+    indptr,
+    indices,
+    data,
+    labels,
+    result,
+    rng_state,
+    share,
+    absolute,
+    slot_tables,
+    vote_label_buffers,
+    vote_sum_buffers,
+    label_min,
+):
+    """:func:`label_prop_iteration_share` writing into ``result`` (which must
+    not alias ``labels``) with the scratch of :func:`label_prop_scratch`."""
     n_rows = indptr.shape[0] - 1
-    result = labels.copy()
     if n_rows == 0:
         return result
-    max_degree, label_min, n_slots = _vote_scratch(indptr, labels)
-    n_chunks = min(n_rows, _LABEL_PROP_CHUNKS)
+    n_chunks = min(n_rows, slot_tables.shape[0])
     chunk_size = (n_rows + n_chunks - 1) // n_chunks
     for chunk in numba.prange(n_chunks):
-        slot_of_label = np.full(n_slots, -1, dtype=np.int64)
-        vote_labels = np.empty(max(max_degree, 1), dtype=labels.dtype)
-        vote_sums = np.empty(max(max_degree, 1), dtype=data.dtype)
+        slot_of_label = slot_tables[chunk]
+        vote_labels = vote_label_buffers[chunk]
+        vote_sums = vote_sum_buffers[chunk]
         local_rng_state = np.empty_like(rng_state)
         for i in range(chunk * chunk_size, min((chunk + 1) * chunk_size, n_rows)):
             current_l = labels[i]
+            result[i] = current_l
             if current_l >= 0:
                 continue
             n_votes = _gather_votes(
@@ -108,6 +124,28 @@ def label_prop_iteration_share(indptr, indices, data, labels, rng_state, share, 
                         if tau_rand(local_rng_state) < 1.0 / tie_count:
                             result[i] = l
     return result
+
+
+def label_prop_iteration_share(
+    indptr, indices, data, labels, rng_state, share, absolute, scratch=None, out=None
+):
+    """One round of label propagation for the unlabelled nodes.
+
+    A node joins the label whose neighbours hold the largest total weight if
+    that exceeds ``absolute`` (UMAP's rule on the fuzzy graph, with
+    ``absolute=1``) or, with ``absolute < 0``, ``share`` of the node's total
+    edge weight (for transition-weighted coarse graphs, whose weights are
+    normalised per part). Votes are gathered in a per-thread slot table
+    rather than a dict per node (UMAP 7c9a592); pass ``scratch`` from
+    :func:`label_prop_scratch` (and an ``out`` array other than ``labels``)
+    to reuse them over a run."""
+    if scratch is None:
+        scratch = label_prop_scratch(indptr, labels, data.dtype)
+    if out is None:
+        out = np.empty_like(labels)
+    return label_prop_iteration_share_into(
+        indptr, indices, data, labels, out, rng_state, share, absolute, *scratch
+    )
 
 
 # --------------------------------------------------------- coarse graphs

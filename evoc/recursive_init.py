@@ -36,9 +36,11 @@ from sklearn.utils.extmath import randomized_svd, svd_flip
 
 from .common_nndescent import tau_rand_int
 from .label_propagation import (
+    _group_rows_by_label,
     coarse_graph,
     label_outliers,
     label_prop_iteration_share,
+    label_prop_scratch,
     remap_labels,
 )
 from .node_embedding import _umap_adam_alpha_schedule, node_embedding
@@ -427,17 +429,47 @@ def procrustes_align(e1, e2):
     return (u @ vh).astype(e1.dtype)
 
 
-@numba.njit(cache=True)
+@numba.njit(parallel=True, cache=True)
 def _rotate(result, rotation):
     """``result @ rotation`` without BLAS."""
     out = np.empty((result.shape[0], rotation.shape[1]), dtype=np.float32)
-    for i in range(result.shape[0]):
+    for i in numba.prange(result.shape[0]):
         for j in range(rotation.shape[1]):
             value = 0.0
             for k in range(rotation.shape[0]):
                 value += result[i, k] * rotation[k, j]
             out[i, j] = value
     return out
+
+
+@numba.njit(parallel=True, cache=True)
+def _part_means(labels, data, n_parts):
+    """Mean of the rows of ``data`` in each part of ``labels`` (float64 sums in
+    row order, as ``np.add.at``, then float32) for the parts with rows, and
+    the mask of those parts."""
+    label_indptr, rows = _group_rows_by_label(labels, n_parts)
+    n_features = data.shape[1]
+    nonempty = np.empty(n_parts, dtype=np.bool_)
+    compact = np.empty(n_parts, dtype=np.int64)
+    n_nonempty = 0
+    for part in range(n_parts):
+        compact[part] = n_nonempty
+        nonempty[part] = label_indptr[part + 1] > label_indptr[part]
+        if nonempty[part]:
+            n_nonempty += 1
+    means = np.empty((n_nonempty, n_features), dtype=np.float32)
+    for part in numba.prange(n_parts):
+        start = label_indptr[part]
+        end = label_indptr[part + 1]
+        if end == start:
+            continue
+        count = end - start
+        for feature in range(n_features):
+            total = 0.0
+            for member in range(start, end):
+                total += np.float64(data[rows[member], feature])
+            means[compact[part], feature] = np.float32(total / count)
+    return means, nonempty
 
 
 def _fill_unsampled(graph, data, subset_mask):
@@ -537,11 +569,13 @@ def _recursive_level(
     )
     absolute = -1.0 if on_transition_weights else 1.0
     previous_unlabelled = np.sum(labels < 0)
+    scratch = label_prop_scratch(graph.indptr, labels, graph.data.dtype)
+    spare = np.empty_like(labels)
     for i in range(options["n_iter"]):
-        labels = label_prop_iteration_share(
+        labels, spare = label_prop_iteration_share(
             graph.indptr, graph.indices, graph.data, labels, rng_state,
-            options["label_propagation_share"], absolute,
-        )
+            options["label_propagation_share"], absolute, scratch, spare,
+        ), labels
         if i % 5 == 0:
             unlabelled = np.sum(labels < 0)
             if unlabelled == 0 or unlabelled == previous_unlabelled:
@@ -561,19 +595,10 @@ def _recursive_level(
         edges.eliminate_zeros()
 
     # Average the anchor coordinates of the sampled members of each part
-    if not np.all(subset_mask):
-        sampled_labels = labels[subset_mask]
-        counts = np.bincount(sampled_labels, minlength=n_parts)
-        reduced_subset_mask = counts > 0
-        sums = np.zeros((n_parts, data.shape[1]), dtype=np.float64)
-        np.add.at(sums, sampled_labels, data)
-        reduced_data = (sums[reduced_subset_mask] / counts[reduced_subset_mask, None]).astype(np.float32)
-    else:
-        counts = np.bincount(labels, minlength=n_parts)
-        sums = np.zeros((n_parts, data.shape[1]), dtype=np.float64)
-        np.add.at(sums, labels, data)
-        reduced_data = (sums / counts[:, None]).astype(np.float32)
-        reduced_subset_mask = np.ones(n_parts, dtype=np.bool_)
+    sampled_labels = labels if np.all(subset_mask) else labels[subset_mask]
+    reduced_data, reduced_subset_mask = _part_means(
+        sampled_labels.astype(np.int64, copy=False), data, n_parts
+    )
 
     reduced_init = _recursive_level(
         edges,
