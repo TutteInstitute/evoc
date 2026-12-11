@@ -12,10 +12,11 @@ from .common_nndescent import (
     build_candidates_owner,
     CANDIDATE_CAP_MULTIPLIER,
     apply_graph_update_array,
-    apply_sorted_graph_updates,
-    apply_update_for_owner,
+    BucketedJoin,
+    bucketed_leaf_join,
     emit_update,
     emit_sorted_update,
+    unsorted_updates_per_thread,
 )
 from .integer_dot import dot_s8, dot4_s8, float32_barrier
 from .nested_parallelism import ENABLE_NESTED_PARALLELISM
@@ -468,9 +469,9 @@ def make_int8_forest(data, rng_states, leaf_size=30, max_depth=200):
 
 
 @numba.njit(
-    numba.float32[:, :, ::1](
-        numba.float32[:, :, ::1],
-        numba.int32[::1],
+    numba.void(
+        numba.float32[:, ::1],
+        numba.int64[:, :, ::1],
         numba.types.Array(numba.types.int32, 2, "C", readonly=True),
         numba.float32[:],
         numba.types.Array(numba.types.int8, 2, "C", readonly=True),
@@ -485,24 +486,22 @@ def make_int8_forest(data, rng_states, leaf_size=30, max_depth=200):
         "t": numba.uint16,
         "r": numba.uint32,
         "n": numba.uint32,
-        "idx": numba.uint32,
         "data_p": numba.types.Array(numba.types.int8, 1, "C", readonly=True),
     },
     cache=True,
 )
-def generate_leaf_updates_int8(
-    updates, n_updates_per_thread, leaf_block, dist_thresholds, data, inv_norms, n_threads
+def generate_sorted_leaf_updates_int8(
+    update_array, segments, leaf_block, dist_thresholds, data, inv_norms, n_threads
 ):
-
+    """Leaf join of ``leaf_block``: every pair within each leaf, emitted
+    bucketed by owning thread (see ``emit_sorted_update``) into the segments
+    laid out by ``count_leaf_segments`` / ``layout_segments``."""
     block_size = leaf_block.shape[0]
-    # Ceiling division: the update buffer holds block_size / n_threads leaves'
-    # worth of pairs per thread, so a thread must not be given one more.
     rows_per_thread = (block_size + n_threads - 1) // n_threads
 
-    max_updates = updates.shape[1]
     leaf_width = leaf_block.shape[1]
     for t in numba.prange(n_threads):
-        idx = 0
+        cursor = segments[:, t, 0].copy()
         partners = np.empty(4, dtype=np.int32)
         partner_dists = np.empty(4, dtype=np.float32)
         for r in range(rows_per_thread):
@@ -559,86 +558,25 @@ def generate_leaf_updates_int8(
                     for rr in range(n_found):
                         q = partners[rr]
                         # One-sided where only one heap can take it (see emit_update)
-                        if idx < max_updates:
-                            idx = emit_update(
-                                updates, t, idx, p, q, partner_dists[rr],
-                                dist_thresholds[p], dist_thresholds[q],
-                            )
+                        emit_sorted_update(
+                            update_array, cursor, p, q, partner_dists[rr],
+                            dist_thresholds[p], dist_thresholds[q], n_threads,
+                        )
 
-        n_updates_per_thread[t] = idx
-
-    return updates
+        for b in range(n_threads):
+            segments[b, t, 1] = cursor[b]
 
 
-@numba.njit(
-    [
-        numba.void(
-            numba.types.Array(numba.types.int8, 2, "C", readonly=True),
-            numba.types.Array(numba.types.float32, 1, "C", readonly=True),
-            numba.types.Tuple(
-                (numba.int32[:, ::1], numba.float32[:, ::1], numba.uint8[:, ::1])
-            ),
-            numba.types.optional(
-                numba.types.Array(numba.types.int32, 2, "C", readonly=True)
-            ),
-            numba.types.int32,
-        ),
-    ],
-    locals={
-        "d": numba.float32,
-        "p": numba.int32,
-        "q": numba.int32,
-        "i": numba.uint16,
-        "updates": numba.float32[:, :, ::1],
-        "n_updates_per_thread": numba.int32[::1],
-    },
-    parallel=True,
-    cache=True,
-)
 def init_rp_tree_int8(data, inv_norms, current_graph, leaf_array, n_threads):
-
-    n_leaves = leaf_array.shape[0]
-    block_size = n_threads * 64
-    n_blocks = n_leaves // block_size
-
-    max_leaf_size = leaf_array.shape[1]
-    updates_per_thread = (
-        int(block_size * max_leaf_size * (max_leaf_size - 1) / (2 * n_threads)) + 1
+    """Initialise the heaps from the RP-tree leaves (all pairs per leaf)."""
+    bucketed_leaf_join(
+        current_graph,
+        leaf_array,
+        n_threads,
+        generate_sorted_leaf_updates_int8,
+        data,
+        inv_norms,
     )
-    updates = np.zeros((n_threads, updates_per_thread, 3), dtype=np.float32)
-    n_updates_per_thread = np.zeros(n_threads, dtype=np.int32)
-
-    for i in range(n_blocks + 1):
-        block_start = i * block_size
-        block_end = min(n_leaves, (i + 1) * block_size)
-
-        leaf_block = leaf_array[block_start:block_end]
-        dist_thresholds = current_graph[1][:, 0]
-
-        updates = generate_leaf_updates_int8(
-            updates,
-            n_updates_per_thread,
-            leaf_block,
-            dist_thresholds,
-            data,
-            inv_norms,
-            n_threads,
-        )
-
-
-        for t in numba.prange(n_threads):
-            for j in range(n_threads):
-                for k in range(n_updates_per_thread[j]):
-                    apply_update_for_owner(
-                        current_graph[1],
-                        current_graph[0],
-                        current_graph[2],
-                        updates[j, k, 0],
-                        updates[j, k, 1],
-                        np.float32(updates[j, k, 2]),
-                        t,
-                        n_threads,
-                    )
 
 
 @numba.njit(
@@ -761,8 +699,8 @@ def generate_graph_update_array_int8(
 
 @numba.njit(
     numba.void(
-        numba.float32[:, :, ::1],
-        numba.int32[:, ::1],
+        numba.float32[:, ::1],
+        numba.int64[:, :, ::1],
         numba.int32[:, ::1],
         numba.int32[:, ::1],
         numba.float32[:],
@@ -777,7 +715,6 @@ def generate_graph_update_array_int8(
         "p": numba.int32,
         "q": numba.int32,
         "d": numba.float32,
-        "max_updates": numba.intp,
     },
     parallel=True,
     cache=True,
@@ -785,7 +722,7 @@ def generate_graph_update_array_int8(
 )
 def generate_sorted_graph_update_array_int8(
     update_array,
-    n_updates_per_block,
+    segments,
     new_candidate_block,
     old_candidate_block,
     dist_thresholds,
@@ -799,8 +736,9 @@ def generate_sorted_graph_update_array_int8(
     vertex_owner) so that apply_sorted_graph_updates can process each bucket
     with perfect data locality. Each update (p, q, d) is placed in the buckets
     of the endpoints whose heaps can take it (see emit_sorted_update).
-    update_array has shape (n_threads, max_updates_per_block, 3); each source
-    thread writes its own segment of every bucket.
+    update_array is a flat (rows, 3) buffer; each source thread writes its own
+    segment of every bucket, laid out by count_candidate_segments /
+    layout_segments.
 
     Each new candidate p is compared with the later new candidates and then the
     old candidates, in that order. Distances are computed four at a time,
@@ -811,14 +749,9 @@ def generate_sorted_graph_update_array_int8(
     max_new_candidates = new_candidate_block.shape[1]
     max_old_candidates = old_candidate_block.shape[1]
     rows_per_thread = (block_size_candidates // n_threads) + 1
-    max_updates = update_array.shape[1]
-    max_updates_per_src_thread = max_updates // n_threads
-    for b in numba.prange(n_threads):
-        for t in range(n_threads + 1):
-            n_updates_per_block[b, t] = 0
 
     for t in numba.prange(n_threads):
-        local_counts = np.zeros(n_threads, dtype=np.int32)
+        cursor = segments[:, t, 0].copy()
         partners = np.empty(4, dtype=np.int32)
         partner_dists = np.empty(4, dtype=np.float32)
 
@@ -881,9 +814,7 @@ def generate_sorted_graph_update_array_int8(
                         d = partner_dists[rr]
                         emit_sorted_update(
                             update_array,
-                            local_counts,
-                            t,
-                            max_updates_per_src_thread,
+                            cursor,
                             p,
                             q,
                             d,
@@ -892,9 +823,9 @@ def generate_sorted_graph_update_array_int8(
                             n_threads,
                         )
 
-        # Record total updates generated by this thread for each bucket
+        # Record where this thread's segment of each bucket ends
         for b in range(n_threads):
-            n_updates_per_block[b, t + 1] = local_counts[b]
+            segments[b, t, 1] = cursor[b]
 
 
 def nn_descent_int8(
@@ -953,10 +884,14 @@ def nn_descent_int8(
     block_size = 65536 // n_threads
     n_blocks = n_vertices // block_size
 
-    max_updates_per_thread = int(
-        ((max_candidates**2 + max_candidates * (max_candidates - 1) / 2) * block_size)
+    update_array = np.empty(
+        (
+            n_threads,
+            unsorted_updates_per_thread(n_vertices, block_size, max_candidates, n_threads),
+            3,
+        ),
+        dtype=np.float32,
     )
-    update_array = np.empty((n_threads, max_updates_per_thread, 3), dtype=np.float32)
     n_updates_per_thread = np.zeros(n_threads, dtype=np.int32)
 
     # For distance-based termination
@@ -975,15 +910,21 @@ def nn_descent_int8(
         (_n_vertices, max_candidates), np.inf, dtype=np.float32
     )
     candidate_active = np.ones(_n_vertices, dtype=np.uint8)
-    # Cross-block reverse edges, bucketed by owning thread (at most one per edge)
-    reverse_dst = np.empty(_n_vertices * _n_neighbors, dtype=np.int32)
-    reverse_src = np.empty(_n_vertices * _n_neighbors, dtype=np.int32)
+    # Cross-block reverse edges, bucketed by owning thread; build_candidates_owner
+    # sizes them from its counts
+    reverse_dst = np.empty(0, dtype=np.int32)
+    reverse_src = np.empty(0, dtype=np.int32)
     bucket_bounds = np.zeros((n_threads, n_threads + 1), dtype=np.int64)
     for n in range(n_iters):
         if verbose:
             print("\t", n + 1, " / ", n_iters)
 
-        (new_candidate_neighbors, old_candidate_neighbors) = build_candidates_owner(
+        (
+            new_candidate_neighbors,
+            old_candidate_neighbors,
+            reverse_dst,
+            reverse_src,
+        ) = build_candidates_owner(
             current_graph,
             max_candidates,
             rng_state,
@@ -1115,13 +1056,9 @@ def nn_descent_int8_sorted(
     block_size = 65536 // n_threads
     n_blocks = n_vertices // block_size
 
-    max_updates_per_thread = int(
-        ((max_candidates**2 + max_candidates * (max_candidates - 1) / 2) * block_size)
-    )
-    sorted_update_array = np.empty(
-        (n_threads, max_updates_per_thread, 3), dtype=np.float32
-    )
-    n_updates_per_block = np.zeros((n_threads, n_threads + 1), dtype=np.int32)
+    # Updates bucketed by owning thread, in a buffer sized per block from
+    # counted upper bounds
+    join = BucketedJoin(n_threads)
 
     # For distance-based termination
     prev_sum_dist = None
@@ -1139,15 +1076,21 @@ def nn_descent_int8_sorted(
         (_n_vertices, max_candidates), np.inf, dtype=np.float32
     )
     candidate_active = np.ones(_n_vertices, dtype=np.uint8)
-    # Cross-block reverse edges, bucketed by owning thread (at most one per edge)
-    reverse_dst = np.empty(_n_vertices * _n_neighbors, dtype=np.int32)
-    reverse_src = np.empty(_n_vertices * _n_neighbors, dtype=np.int32)
+    # Cross-block reverse edges, bucketed by owning thread; build_candidates_owner
+    # sizes them from its counts
+    reverse_dst = np.empty(0, dtype=np.int32)
+    reverse_src = np.empty(0, dtype=np.int32)
     bucket_bounds = np.zeros((n_threads, n_threads + 1), dtype=np.int64)
     for n in range(n_iters):
         if verbose:
             print("\t", n + 1, " / ", n_iters)
 
-        (new_candidate_neighbors, old_candidate_neighbors) = build_candidates_owner(
+        (
+            new_candidate_neighbors,
+            old_candidate_neighbors,
+            reverse_dst,
+            reverse_src,
+        ) = build_candidates_owner(
             current_graph,
             max_candidates,
             rng_state,
@@ -1166,6 +1109,8 @@ def nn_descent_int8_sorted(
 
         c = 0
         n_vertices = new_candidate_neighbors.shape[0]
+        # Grow the update buffer once for the whole iteration
+        join.reserve_iteration(new_candidate_neighbors, old_candidate_neighbors, block_size)
         for i in range(n_blocks + 1):
             block_start = i * block_size
             block_end = min(n_vertices, (i + 1) * block_size)
@@ -1173,23 +1118,13 @@ def nn_descent_int8_sorted(
             new_candidate_block = new_candidate_neighbors[block_start:block_end]
             old_candidate_block = old_candidate_neighbors[block_start:block_end]
 
-            dist_thresholds = current_graph[1][:, 0]
-
-            n_updates_per_block.fill(0)
-
-            generate_sorted_graph_update_array_int8(
-                sorted_update_array,
-                n_updates_per_block,
+            c += join(
+                current_graph,
                 new_candidate_block,
                 old_candidate_block,
-                dist_thresholds,
+                generate_sorted_graph_update_array_int8,
                 data,
                 inv_norms,
-                n_threads,
-            )
-
-            c += apply_sorted_graph_updates(
-                current_graph, sorted_update_array, n_updates_per_block, n_threads
             )
 
         # Check update count termination

@@ -229,7 +229,9 @@ def nn_descent(
     With ``progressive`` a fresh float build from an RP forest (no
     ``init_graph``) runs its leaf join and early iterations on SQ8 codes (see
     ``progressive_build``), reusing ``codes`` (a
-    ``quantization.sq8_build_codes`` result) if given. Other builds ignore it.
+    ``quantization.sq8_build_codes`` result, or a one-element list holding one,
+    which the build empties so the codes can be freed early) if given. Other
+    builds ignore it.
     """
     if input_dtype == np.uint8:
         if use_sorted_updates:
@@ -422,8 +424,8 @@ def knn_graph(
         ``evoc.integer_dot``), keeping 1.25 times as many neighbours, then
         re-score every neighbour exactly and finish with float NN-Descent (see
         ``evoc.progressive_build``). The graph has exact distances. "auto"
-        does so from 512 features up, where it measured faster with higher
-        recall; it uses some more memory (about two bytes per feature per
+        does so from 384 features up, where it measured faster with, on most
+        data, higher recall; it uses some more memory (about two bytes per feature per
         sample for the codes, plus wider heaps). It has no effect on int8 or
         uint8 data. False gives the plain float build.
 
@@ -527,6 +529,11 @@ def knn_graph(
     if verbose:
         print(ts(), "NN descent for", str(n_iters), "iterations")
 
+    # Hand the codes over in a holder the progressive build empties, so that
+    # nothing here keeps them alive once it switches to exact distances.
+    code_holder = [codes] if use_progressive and codes is not None else None
+    del codes
+
     # Build the graph without self neighbours (they waste a neighbour slot and
     # candidate slots during construction) and add each point as its own first
     # neighbour, at distance zero, afterwards, as downstream code expects.
@@ -543,9 +550,8 @@ def knn_graph(
         use_sorted_updates=use_sorted_updates,
         delta_improv=delta_improv,
         progressive=use_progressive,
-        codes=codes if use_progressive else None,
+        codes=code_holder,
     )
-    del codes
 
     if np.any(neighbor_graph[0] < 0):
         warn(

@@ -35,7 +35,9 @@ import numpy as np
 from ._numba_flags import FASTMATH_FLAGS
 from .common_nndescent import (
     CANDIDATE_CAP_MULTIPLIER,
-    apply_sorted_graph_updates,
+    LEAVES_PER_THREAD,
+    BucketedJoin,
+    bucketed_leaf_join,
     build_candidates_owner,
     deheap_sort,
     emit_sorted_update,
@@ -57,8 +59,18 @@ from .integer_dot import (
 from .quantization import dot_distance_to_internal, encode_sq8_build
 
 # Below this many features the faster SQ8 distances do not pay for the wider
-# approximate heaps (upstream measured 256 features 11-15% slower).
-MIN_DIMENSION = 512
+# approximate heaps. Track K sweep at 12 threads, k = 15 / 30:
+# - 128 features: 9-18% slower than the plain build;
+# - 256: 2-8% faster, but PCA'd single-cell data (TMS droplet) lost 0.020
+#   recall@30;
+# - 384: 4-16% faster, recall +0.002 to +0.027 on DBpedia (MiniLM) and PCA'd
+#   CIFAR CLIP; TMS droplet loses 0.006 / 0.012 recall@15 / @30 (it already
+#   loses 0.008 @30 at 512 features). On DBpedia the clusters agreed somewhat
+#   less with the labels despite the higher recall (AMI -0.017 / -0.019 on
+#   its 219 / 70 classes, every seed).
+# A wider approximate heap (1.5k) recovers TMS recall but is then slower than
+# the plain build at 384 features, so APPROX_WIDTH stays 1.25.
+MIN_DIMENSION = 384
 APPROX_WIDTH = 1.25
 INF = np.float32(np.inf)
 
@@ -68,9 +80,6 @@ INF = np.float32(np.inf)
 TREE_PROJECTION_MIN_DIMENSION = 1024
 TREE_DIMENSION = 128
 TREE_MULTIPLIER = 1.5
-
-# Leaves joined per thread per leaf-join pass.
-LEAVES_PER_THREAD = 64
 
 # Also switch to exact distances once the code phase's relative distance
 # improvement drops below delta_improv. Upstream (which has no delta_improv)
@@ -150,21 +159,17 @@ def _score_partners(codes, meta, w, p, partners, n_found, out):
     locals={"p": numba.int32, "q": numba.int32, "d": numba.float32},
 )
 def sq8_sorted_leaf_updates(
-    update_array, n_updates_per_block, leaf_block, dist_thresholds, codes, weights, meta,
+    update_array, segments, leaf_block, dist_thresholds, codes, weights, meta,
     lines, n_threads,
 ):
     """Leaf join on the codes: every pair within each leaf of ``leaf_block``,
-    emitted bucketed by owning thread (see ``emit_sorted_update``)."""
+    emitted bucketed by owning thread (see ``emit_sorted_update``) into the
+    segments laid out by ``count_leaf_segments`` / ``layout_segments``."""
     n_leaves = leaf_block.shape[0]
     leaves_per_thread = (n_leaves + n_threads - 1) // n_threads
-    max_per_src = update_array.shape[1] // n_threads
-
-    for b in numba.prange(n_threads):
-        for t in range(n_threads + 1):
-            n_updates_per_block[b, t] = 0
 
     for t in numba.prange(n_threads):
-        local_counts = np.zeros(n_threads, dtype=np.int32)
+        cursor = segments[:, t, 0].copy()
         partners = np.empty(4, dtype=np.int32)
         dists = np.empty(4, dtype=np.float32)
         for leaf in range(t * leaves_per_thread, min(n_leaves, (t + 1) * leaves_per_thread)):
@@ -193,11 +198,11 @@ def sq8_sorted_leaf_updates(
                     for r in range(n_found):
                         q = partners[r]
                         emit_sorted_update(
-                            update_array, local_counts, t, max_per_src, p, q, dists[r],
+                            update_array, cursor, p, q, dists[r],
                             thresh_p, dist_thresholds[q], n_threads,
                         )
         for b in range(n_threads):
-            n_updates_per_block[b, t + 1] = local_counts[b]
+            segments[b, t, 1] = cursor[b]
 
 
 @numba.njit(
@@ -208,7 +213,7 @@ def sq8_sorted_leaf_updates(
     locals={"p": numba.int32, "q": numba.int32, "d": numba.float32},
 )
 def sq8_sorted_candidate_updates(
-    update_array, n_updates_per_block, new_candidate_block, old_candidate_block,
+    update_array, segments, new_candidate_block, old_candidate_block,
     dist_thresholds, codes, weights, meta, lines, n_threads,
 ):
     """The NN-descent local join of ``generate_sorted_graph_update_array_float``
@@ -218,14 +223,9 @@ def sq8_sorted_candidate_updates(
     max_new = new_candidate_block.shape[1]
     max_old = old_candidate_block.shape[1]
     rows_per_thread = (block_size // n_threads) + 1
-    max_per_src = update_array.shape[1] // n_threads
-
-    for b in numba.prange(n_threads):
-        for t in range(n_threads + 1):
-            n_updates_per_block[b, t] = 0
 
     for t in numba.prange(n_threads):
-        local_counts = np.zeros(n_threads, dtype=np.int32)
+        cursor = segments[:, t, 0].copy()
         partners = np.empty(4, dtype=np.int32)
         dists = np.empty(4, dtype=np.float32)
         for r in range(rows_per_thread):
@@ -266,11 +266,11 @@ def sq8_sorted_candidate_updates(
                     for rr in range(n_found):
                         q = partners[rr]
                         emit_sorted_update(
-                            update_array, local_counts, t, max_per_src, p, q, dists[rr],
+                            update_array, cursor, p, q, dists[rr],
                             thresh_p, dist_thresholds[q], n_threads,
                         )
         for b in range(n_threads):
-            n_updates_per_block[b, t + 1] = local_counts[b]
+            segments[b, t, 1] = cursor[b]
 
 
 # --------------------------------------------------------------------------
@@ -377,43 +377,32 @@ def nn_descent_float_progressive(
     ``init_graph``.
 
     ``codes`` may be a ``quantization.sq8_build_codes`` result for ``data``
-    (e.g. the codes the SQ8 forest was built on), which is then reused.
+    (e.g. the codes the SQ8 forest was built on), which is then reused, or a
+    one-element list holding one: the list is emptied, so that the codes are
+    freed when the build switches to exact distances.
     """
     n = data.shape[0]
     k = n_neighbors
     width = max(k, min(n - 1, int(round(approx_width * k))))
     n_threads = numba.get_num_threads()
 
+    if isinstance(codes, list):
+        codes = codes.pop() if codes else None
     codes, weights, meta = encode_sq8_build(data, codes)
     lines = default_prefetch_lines(codes)
     heap = make_heap(n, width)
-    n_updates_per_block = np.zeros((n_threads, n_threads + 1), dtype=np.int32)
 
     # Leaf join on the codes
-    leaf_block_size = n_threads * LEAVES_PER_THREAD
-    max_leaf = leaf_array.shape[1]
-    per_src = LEAVES_PER_THREAD * max_leaf * (max_leaf - 1) // 2 + 1
-    leaf_updates = np.empty((n_threads, n_threads * per_src, 3), dtype=np.float32)
-    for b in range(leaf_array.shape[0] // leaf_block_size + 1):
-        block = leaf_array[b * leaf_block_size : (b + 1) * leaf_block_size]
-        if block.shape[0] == 0:
-            continue
-        sq8_sorted_leaf_updates(
-            leaf_updates, n_updates_per_block, block, heap[1][:, 0], codes, weights, meta,
-            lines, n_threads,
-        )
-        apply_sorted_graph_updates(heap, leaf_updates, n_updates_per_block, n_threads)
-    del leaf_updates
+    bucketed_leaf_join(
+        heap, leaf_array, n_threads, sq8_sorted_leaf_updates, codes, weights, meta, lines
+    )
     init_random_float(width, data, heap, rng_state)
 
     block_size = 65536 // n_threads
     n_blocks = n // block_size
-    max_updates_per_thread = int(
-        ((max_candidates**2 + max_candidates * (max_candidates - 1) / 2) * block_size)
-    )
-    sorted_update_array = np.empty(
-        (n_threads, max_updates_per_thread, 3), dtype=np.float32
-    )
+    # Updates bucketed by owning thread, in a buffer sized per block from
+    # counted upper bounds
+    join = BucketedJoin(n_threads)
 
     # Candidate workspace, sized for the wider approximate heap
     new_candidate_indices = np.full((n, max_candidates), -1, dtype=np.int32)
@@ -421,8 +410,9 @@ def nn_descent_float_progressive(
     old_candidate_indices = np.full((n, max_candidates), -1, dtype=np.int32)
     old_candidate_priority = np.full((n, max_candidates), np.inf, dtype=np.float32)
     candidate_active = np.ones(n, dtype=np.uint8)
-    reverse_dst = np.empty(n * width, dtype=np.int32)
-    reverse_src = np.empty(n * width, dtype=np.int32)
+    # Cross-block reverse edges; build_candidates_owner sizes them from its counts
+    reverse_dst = np.empty(0, dtype=np.int32)
+    reverse_src = np.empty(0, dtype=np.int32)
     bucket_bounds = np.zeros((n_threads, n_threads + 1), dtype=np.int64)
 
     approximate = True
@@ -432,15 +422,16 @@ def nn_descent_float_progressive(
         if switch:
             if verbose:
                 print("\t Switching to exact distances")
+            # The codes are not needed to re-score: free them first
+            del codes, weights, meta
             heap = _rescore(heap, data, k, leaf_order(leaf_array, n), n_threads)
             approximate = False
             switch = False
-            del codes, weights, meta
             prev_sum_dist = _finite_sum(heap[1]) if delta_improv is not None else None
         if verbose:
             print("\t", it + 1, " / ", n_iters, "(sq8)" if approximate else "")
 
-        new_candidates, old_candidates = build_candidates_owner(
+        new_candidates, old_candidates, reverse_dst, reverse_src = build_candidates_owner(
             heap,
             max_candidates,
             rng_state,
@@ -458,26 +449,23 @@ def nn_descent_float_progressive(
         )
 
         c = 0
+        # Grow the update buffer once for the whole iteration
+        join.reserve_iteration(new_candidates, old_candidates, block_size)
         for i in range(n_blocks + 1):
             block_start = i * block_size
             block_end = min(n, (i + 1) * block_size)
             new_block = new_candidates[block_start:block_end]
             old_block = old_candidates[block_start:block_end]
-            dist_thresholds = heap[1][:, 0]
             if approximate:
-                sq8_sorted_candidate_updates(
-                    sorted_update_array, n_updates_per_block, new_block, old_block,
-                    dist_thresholds, codes, weights, meta, lines, n_threads,
+                c += join(
+                    heap, new_block, old_block, sq8_sorted_candidate_updates,
+                    codes, weights, meta, lines,
                 )
             else:
-                n_updates_per_block.fill(0)
-                generate_sorted_graph_update_array_float(
-                    sorted_update_array, n_updates_per_block, new_block, old_block,
-                    dist_thresholds, data, n_threads,
+                c += join(
+                    heap, new_block, old_block, generate_sorted_graph_update_array_float,
+                    data,
                 )
-            c += apply_sorted_graph_updates(
-                heap, sorted_update_array, n_updates_per_block, n_threads
-            )
 
         block_size = min(n, 2 * block_size)
         n_blocks = n // block_size
@@ -514,5 +502,6 @@ def nn_descent_float_progressive(
             break
 
     if approximate:
+        del codes, weights, meta
         heap = _rescore(heap, data, k, leaf_order(leaf_array, n), n_threads)
     return deheap_sort(heap[0], heap[1])

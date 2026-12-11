@@ -188,3 +188,9 @@ def test_leaf_order_is_a_permutation():
     leaves = np.array([[3, 1, -1], [1, 4, 0], [5, -1, -1]], dtype=np.int32)
     order = pb.leaf_order(leaves, 7)
     np.testing.assert_array_equal(order, [3, 1, 4, 0, 5, 2, 6])
+
+
+@pytest.mark.parametrize("dim, expected", [(256, False), (383, False), (384, True), (512, True)])
+def test_auto_threshold(dim, expected):
+    assert pb.MIN_DIMENSION == 384
+    assert pb.progressive_build_applies(np.zeros((10, dim), dtype=np.float32)) is expected
