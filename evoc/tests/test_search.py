@@ -551,6 +551,8 @@ def test_permute_rows_inplace():
         np.testing.assert_array_equal(data, expected)
         permute_rows_inplace(data, inverse_permutation(order))
         np.testing.assert_array_equal(data, original)
+    with pytest.raises(ValueError, match="not a permutation"):
+        permute_rows_inplace(np.zeros((4, 2), dtype=np.float32), np.array([1, 2, 1, 0], dtype=np.int32))
 
 
 @pytest.mark.parametrize("dtype", ["float", "uint8", "int8"])

@@ -239,6 +239,8 @@ def permute_rows_inplace(data, order):
     ``data``. Returns ``data``.
     """
     n = order.shape[0]
+    if n != data.shape[0]:
+        raise ValueError("order must have one entry per row of data")
     done = np.zeros(n, dtype=np.uint8)
     row = np.empty(data.shape[1], dtype=data.dtype)
     for start in range(n):
@@ -251,6 +253,9 @@ def permute_rows_inplace(data, order):
         row[:] = data[start]
         target = start
         while source != start:
+            # A repeated or out-of-range entry would never close the cycle
+            if source < 0 or source >= n or done[source]:
+                raise ValueError("order is not a permutation")
             data[target] = data[source]
             done[source] = 1
             target = source
