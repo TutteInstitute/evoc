@@ -358,3 +358,45 @@ def test_label_propagation_init_int8_data(blob_graph):
         random_state=np.random.RandomState(3),
     )
     assert np.all(np.isfinite(init))
+
+
+def test_random_ties_pick_any_tied_label_whatever_the_edge_order():
+    # Node 0 has three neighbours with equal weight and different labels
+    def star(order):
+        cols = np.array(order)
+        graph = csr_matrix(
+            (np.full(3, 2.0, dtype=np.float32), cols, np.array([0, 3, 3, 3, 3])),
+            shape=(4, 4),
+        )
+        return graph
+    labels = np.array([-1, 0, 1, 2], dtype=np.int64)
+    picked = {}
+    for order in ([1, 2, 3], [3, 1, 2]):
+        graph = star(order)
+        for seed in range(60):
+            rng_state = np.random.RandomState(seed).randint(
+                lp.INT32_MIN, lp.INT32_MAX, 3
+            ).astype(np.int64)
+            result = lp.label_prop_iteration_share(
+                graph.indptr, graph.indices, graph.data, labels, rng_state, 0.0, 1.0,
+                random_ties=True,
+            )
+            picked.setdefault(tuple(order), set()).add(int(result[0]))
+        # Without random ties the label met last wins
+        last = lp.label_prop_iteration_share(
+            graph.indptr, graph.indices, graph.data, labels, rng_state, 0.0, 1.0
+        )
+        assert last[0] == labels[order[-1]]
+    assert all(p == {0, 1, 2} for p in picked.values())
+
+
+def test_random_ties_accept_a_vote_at_the_threshold():
+    graph = csr_matrix(
+        (np.ones(1, dtype=np.float32), np.array([1]), np.array([0, 1, 1])), shape=(2, 2)
+    )
+    labels = np.array([-1, 5], dtype=np.int64)
+    result = lp.label_prop_iteration_share(
+        graph.indptr, graph.indices, graph.data, labels,
+        np.array([1, 2, 3], dtype=np.int64), 0.0, 1.0, random_ties=True,
+    )
+    assert result[0] == 5

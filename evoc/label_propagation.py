@@ -38,6 +38,22 @@ def _gather_votes(
     return n_votes
 
 
+@numba.njit(inline="always")
+def _seed_node_state(rng_state, node, local_rng_state):
+    """A Tausworthe state for ``node``: each word of ``rng_state`` xor a
+    murmur3 hash of (node, word), so neighbouring nodes get unrelated
+    streams (``rng_state + node`` gives nearly equal first draws)."""
+    for s in range(rng_state.shape[0]):
+        h = (node * 3 + s + 1) & 0xFFFFFFFF
+        h ^= h >> 16
+        h = (h * 0x85EBCA6B) & 0xFFFFFFFF
+        h ^= h >> 13
+        h = (h * 0xC2B2AE35) & 0xFFFFFFFF
+        h ^= h >> 16
+        # Tausworthe words need some high bits set
+        local_rng_state[s] = ((rng_state[s] ^ h) & 0xFFFFFFFF) | 0x100
+
+
 def label_prop_scratch(indptr, labels, data_dtype):
     """Per-chunk scratch for :func:`label_prop_iteration_share`, allocated
     once per label propagation run: an int32 slot table over the label range
@@ -72,6 +88,7 @@ def label_prop_iteration_share_into(
     vote_label_buffers,
     vote_sum_buffers,
     label_min,
+    random_ties=False,
 ):
     """:func:`label_prop_iteration_share` writing into ``result`` (which must
     not alias ``labels``) with the scratch of :func:`label_prop_scratch`."""
@@ -112,13 +129,21 @@ def label_prop_iteration_share_into(
                     result[i] = l
                     tie_count = 1
                 elif vote_sums[v] == max_vote:
+                    if random_ties and result[i] < 0:
+                        # A tie with the threshold: the first candidate
+                        result[i] = l
+                        tie_count = 1
+                        continue
                     tie_count += 1
-                    if current_l == -1:
+                    if current_l == -1 and not random_ties:
                         result[i] = l
                     else:
                         if not have_state:
-                            for s in range(rng_state.shape[0]):
-                                local_rng_state[s] = rng_state[s] + i
+                            if random_ties:
+                                _seed_node_state(rng_state, i, local_rng_state)
+                            else:
+                                for s in range(rng_state.shape[0]):
+                                    local_rng_state[s] = rng_state[s] + i
                             have_state = True
                         if tau_rand(local_rng_state) < 1.0 / tie_count:
                             result[i] = l
@@ -126,7 +151,16 @@ def label_prop_iteration_share_into(
 
 
 def label_prop_iteration_share(
-    indptr, indices, data, labels, rng_state, share, absolute, scratch=None, out=None
+    indptr,
+    indices,
+    data,
+    labels,
+    rng_state,
+    share,
+    absolute,
+    scratch=None,
+    out=None,
+    random_ties=False,
 ):
     """One round of label propagation for the unlabelled nodes.
 
@@ -137,13 +171,19 @@ def label_prop_iteration_share(
     normalised per part). Votes are gathered in a per-thread slot table
     rather than a dict per node (UMAP 7c9a592); pass ``scratch`` from
     :func:`label_prop_scratch` (and an ``out`` array other than ``labels``)
-    to reuse them over a run."""
+    to reuse them over a run.
+
+    Equal vote totals go to the label met last among the node's edges, or
+    with ``random_ties`` to one of the tied labels uniformly at random
+    (seeded per node from ``rng_state`` and a hash of the node), which does
+    not depend on the order of the node's edges."""
     if scratch is None:
         scratch = label_prop_scratch(indptr, labels, data.dtype)
     if out is None:
         out = np.empty_like(labels)
     return label_prop_iteration_share_into(
-        indptr, indices, data, labels, out, rng_state, share, absolute, *scratch
+        indptr, indices, data, labels, out, rng_state, share, absolute, *scratch,
+        random_ties,
     )
 
 
@@ -378,7 +418,14 @@ def _place_seeds(labels, seeds):
 
 
 def label_prop_loop(
-    indptr, indices, data, labels, random_state, n_iter=20, approx_n_parts=2048
+    indptr,
+    indices,
+    data,
+    labels,
+    random_state,
+    n_iter=20,
+    approx_n_parts=2048,
+    random_ties=False,
 ):
     rng_state = random_state.randint(INT32_MIN, INT32_MAX, 3).astype(np.int64)
     # One draw per part (the same draws as one scalar randint per part); a
@@ -390,7 +437,8 @@ def label_prop_loop(
     spare = np.empty_like(labels)
     for i in range(n_iter):
         labels, spare = label_prop_iteration_share_into(
-            indptr, indices, data, labels, spare, rng_state, 0.0, 1.0, *scratch
+            indptr, indices, data, labels, spare, rng_state, 0.0, 1.0, *scratch,
+            random_ties,
         ), labels
 
     labels = label_outliers(indptr, indices, labels, rng_state)
@@ -576,6 +624,7 @@ def label_propagation_init(
     symmetric_graph=False,
     *,
     _data_map=None,
+    _coarse_level=False,
 ):
     """Initialize a node embedding using label propagation on a sparse graph.
 
@@ -705,6 +754,7 @@ def label_propagation_init(
         random_state,
         n_label_prop_iter,
         approx_n_parts,
+        random_ties=_coarse_level,
     )
     n_parts = partition.max() + 1
     part_sizes = np.bincount(partition, minlength=n_parts)
@@ -736,6 +786,7 @@ def label_propagation_init(
             base_init_threshold=base_init_threshold,
             symmetric_graph=False,
             _data_map=reduced_data_map,
+            _coarse_level=True,
         )
     else:
         reduced_init = None
