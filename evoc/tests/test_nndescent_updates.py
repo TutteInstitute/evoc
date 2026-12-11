@@ -10,10 +10,13 @@ from evoc.common_nndescent import (
     build_candidates_owner,
     count_new_occurrences,
     apply_sorted_graph_updates,
+    count_candidate_segments,
+    count_leaf_segments,
     decode_update,
     emit_sorted_update,
     emit_update,
     int32_bits_as_float32,
+    layout_segments,
     make_heap,
     seed,
     vertex_owner,
@@ -115,18 +118,28 @@ def _one_sided_updates(pairs, dists, thresholds, n_threads):
 
 @numba.njit
 def _bucketed_updates(pairs, dists, thresholds, n_threads):
-    per_src = pairs.shape[0] // n_threads + 1
-    updates = np.zeros((n_threads, n_threads * per_src, 3), dtype=np.float32)
-    counts = np.zeros((n_threads, n_threads + 1), dtype=np.int32)
-    local_counts = np.zeros((n_threads, n_threads), dtype=np.int32)
+    """Bucketed emission into counted segments: producer t takes every
+    n_threads-th pair; each pair may write to the buckets of both owners."""
+    segments = np.zeros((n_threads, n_threads, 2), dtype=np.int64)
+    for k in range(pairs.shape[0]):
+        t = k % n_threads
+        bp = vertex_owner(pairs[k, 0], n_threads)
+        bq = vertex_owner(pairs[k, 1], n_threads)
+        segments[bp, t, 1] += 1
+        if bq != bp:
+            segments[bq, t, 1] += 1
+    total = layout_segments(segments)
+    updates = np.zeros((total, 3), dtype=np.float32)
+    cursors = np.empty((n_threads, n_threads), dtype=np.int64)
+    for t in range(n_threads):
+        for b in range(n_threads):
+            cursors[t, b] = segments[b, t, 0]
     for k in range(pairs.shape[0]):
         t = k % n_threads
         p, q = pairs[k, 0], pairs[k, 1]
         emit_sorted_update(
             updates,
-            local_counts[t],
-            t,
-            per_src,
+            cursors[t],
             p,
             q,
             dists[k],
@@ -136,8 +149,8 @@ def _bucketed_updates(pairs, dists, thresholds, n_threads):
         )
     for t in range(n_threads):
         for b in range(n_threads):
-            counts[b, t + 1] = local_counts[t, b]
-    return updates, counts
+            segments[b, t, 1] = cursors[t, b]
+    return updates, segments
 
 
 @pytest.mark.parametrize("n_threads", [1, 3, 8])
@@ -159,14 +172,126 @@ def test_one_sided_emission_gives_identical_heaps(n_threads):
     n_one = apply_graph_update_array(one_sided, updates, counts, n_threads)
 
     bucketed = tuple(h.copy() for h in heap)
-    updates, counts = _bucketed_updates(pairs, dists, thresholds, n_threads)
-    n_bucketed = apply_sorted_graph_updates(bucketed, updates, counts, n_threads)
+    updates, segments = _bucketed_updates(pairs, dists, thresholds, n_threads)
+    n_bucketed = apply_sorted_graph_updates(bucketed, updates, segments, n_threads)
 
     assert n_ref > 0
     assert n_one == n_ref and n_bucketed == n_ref
     for a, b, c in zip(reference, one_sided, bucketed):
         np.testing.assert_array_equal(a, b)
         np.testing.assert_array_equal(a, c)
+
+
+# ------------------------------------------------------- counted update segments
+def _owner(v, n_threads):
+    return int(vertex_owner(v, n_threads))
+
+
+def _leaf_block(rs, n_leaves, width, n):
+    block = np.full((n_leaves, width), -1, dtype=np.int32)
+    for i in range(n_leaves):
+        length = rs.randint(0, width + 1)
+        block[i, :length] = rs.choice(n, length, replace=False)
+    return block
+
+
+def _reference_leaf_counts(block, n_threads):
+    counts = np.zeros((n_threads, n_threads), dtype=np.int64)
+    per_thread = (block.shape[0] + n_threads - 1) // n_threads
+    for leaf in range(block.shape[0]):
+        t = leaf // per_thread
+        row = block[leaf][block[leaf] >= 0]
+        for i in range(len(row)):
+            for j in range(i + 1, len(row)):
+                for b in {_owner(row[i], n_threads), _owner(row[j], n_threads)}:
+                    counts[b, t] += 1
+    return counts
+
+
+def _reference_candidate_counts(new, old, n_threads):
+    counts = np.zeros((n_threads, n_threads), dtype=np.int64)
+    per_thread = new.shape[0] // n_threads + 1
+    for i in range(new.shape[0]):
+        t = i // per_thread
+        for j in range(new.shape[1]):
+            p = new[i, j]
+            if p < 0:
+                continue
+            partners = list(new[i, j + 1 :]) + list(old[i])
+            for q in partners:
+                if q < 0 or q == p:
+                    continue
+                for b in {_owner(p, n_threads), _owner(q, n_threads)}:
+                    counts[b, t] += 1
+    return counts
+
+
+@pytest.mark.parametrize("n_threads", [1, 3, 8])
+def test_count_leaf_segments_is_exact_for_all_pairs(n_threads):
+    rs = np.random.RandomState(n_threads)
+    block = _leaf_block(rs, 37, 12, 5000)
+    segments = np.zeros((n_threads, n_threads, 2), dtype=np.int64)
+    count_leaf_segments(block, n_threads, segments)
+    np.testing.assert_array_equal(
+        segments[:, :, 1], _reference_leaf_counts(block, n_threads)
+    )
+
+
+@pytest.mark.parametrize("n_threads", [1, 3, 8])
+def test_count_candidate_segments_bounds_the_writes(n_threads):
+    rs = np.random.RandomState(10 + n_threads)
+    n_rows, mc, n = 41, 9, 3000
+    new = np.full((n_rows, mc), -1, dtype=np.int32)
+    old = np.full((n_rows, mc), -1, dtype=np.int32)
+    for i in range(n_rows):
+        ids = rs.choice(n, 2 * mc, replace=False)
+        new[i] = np.where(rs.rand(mc) < 0.7, ids[:mc], -1)
+        old[i] = np.where(rs.rand(mc) < 0.7, ids[mc:], -1)
+    new[3] = -1  # a row without new candidates
+    old[5, 0] = new[5, 1] = 77  # a pair skipped as q == p
+    segments = np.zeros((n_threads, n_threads, 2), dtype=np.int64)
+    count_candidate_segments(new, old, n_threads, segments)
+    reference = _reference_candidate_counts(new, old, n_threads)
+    assert np.all(segments[:, :, 1] >= reference)
+    # only the duplicated row may be over-counted, by its one skipped pair
+    assert 0 <= (segments[:, :, 1] - reference).sum() <= 2
+
+
+def test_layout_segments_is_bucket_major_and_empty():
+    segments = np.zeros((2, 3, 2), dtype=np.int64)
+    segments[:, :, 1] = [[1, 2, 3], [4, 0, 6]]
+    assert layout_segments(segments) == 16
+    np.testing.assert_array_equal(segments[:, :, 0], [[0, 1, 3], [6, 10, 10]])
+    np.testing.assert_array_equal(segments[:, :, 0], segments[:, :, 1])
+
+
+def _unit_rows(n, dim, seed):
+    data = np.random.RandomState(seed).randn(n, dim).astype(np.float32)
+    return data / np.linalg.norm(data, axis=1, keepdims=True)
+
+
+@pytest.mark.parametrize("n_threads", [1, 4])
+def test_sorted_candidate_join_stays_inside_its_segments(n_threads):
+    """With every heap open, every pair is written to both owners' buckets:
+    the writes must stay inside the counted segments."""
+    from evoc.float_nndescent import generate_sorted_graph_update_array_float
+
+    rs = np.random.RandomState(4)
+    n = 2000
+    data = _unit_rows(n, 8, 4)
+    thresholds = np.full(n, np.inf, dtype=np.float32)
+    new = np.where(rs.rand(30, 6) < 0.8, rs.randint(0, n, (30, 6)), -1).astype(np.int32)
+    old = np.where(rs.rand(30, 6) < 0.8, rs.randint(0, n, (30, 6)), -1).astype(np.int32)
+    segments = np.zeros((n_threads, n_threads, 2), dtype=np.int64)
+    count_candidate_segments(new, old, n_threads, segments)
+    bound = segments[:, :, 1].copy()
+    total = layout_segments(segments)
+    updates = np.zeros((total, 3), dtype=np.float32)
+    generate_sorted_graph_update_array_float(
+        updates, segments, new, old, thresholds, data, n_threads
+    )
+    written = segments[:, :, 1] - segments[:, :, 0]
+    assert np.all(written <= bound) and written.sum() > 0
 
 
 # ----------------------------------------------------------------- candidate cap
@@ -212,7 +337,7 @@ def _run_owner(graph, mc, rng_state, n_threads, *cap_and_seed):
         np.zeros(n * k, dtype=np.int32),
         np.zeros((n_threads, n_threads + 1), dtype=np.int64),
         *cap_and_seed,
-    )
+    )[:2]
 
 
 @pytest.mark.parametrize("n_threads", [1, 3, 4])

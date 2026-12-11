@@ -1,3 +1,5 @@
+import mmap
+
 import numpy as np
 import numba
 
@@ -468,23 +470,30 @@ def emit_update(update_array, t, idx, p, q, d, dist_thresh_p, dist_thresh_q):
     return idx + (1 if (to_p or to_q) else 0)
 
 
+# ---------------------------------------------------------------------------
+# Bucketed updates. Producer thread t writes the updates for vertices owned by
+# thread b (see vertex_owner) to its own segment (b, t) of a flat
+# (rows, 3) buffer; segments[b, t] holds that segment's (start, end).
+# Segments are laid out bucket by bucket, in producer order, and each is sized
+# from an upper bound counted before any distance is computed (see
+# count_leaf_segments, count_candidate_segments and UpdateBuffer), so no
+# update is ever dropped for lack of room.
+# ---------------------------------------------------------------------------
+
+
 @numba.njit(inline="always")
-def _write_bucket(update_array, local_counts, t, max_per_src, bucket, a, b, d):
-    k = local_counts[bucket]
-    if k < max_per_src:
-        w = t * max_per_src + k
-        update_array[bucket, w, 0] = int32_bits_as_float32(a)
-        update_array[bucket, w, 1] = int32_bits_as_float32(b)
-        update_array[bucket, w, 2] = d
-        local_counts[bucket] = k + 1
+def _write_bucket(update_array, cursor, bucket, a, b, d):
+    w = cursor[bucket]
+    update_array[w, 0] = int32_bits_as_float32(a)
+    update_array[w, 1] = int32_bits_as_float32(b)
+    update_array[w, 2] = d
+    cursor[bucket] = w + 1
 
 
 @numba.njit(inline="always")
 def emit_sorted_update(
     update_array,
-    local_counts,
-    t,
-    max_per_src,
+    cursor,
     p,
     q,
     d,
@@ -495,27 +504,180 @@ def emit_sorted_update(
     """Bucket the update (p, q, d) by the thread owning each endpoint whose
     heap it can enter (see :func:`vertex_owner`).
 
-    ``update_array`` has shape (n_threads, n_threads * max_per_src, 3): bucket
-    ``b`` holds the updates for vertices owned by thread ``b``, and producer
-    thread ``t`` writes its own segment ``t * max_per_src`` of every bucket,
-    counting in ``local_counts[b]``. A two-sided update goes to the buckets of
-    both owners (once if they are the same); a one-sided one (see
-    :func:`decode_update`) only to its target's.
+    ``cursor[b]`` is the next free row of this producer's segment of bucket
+    ``b`` in the flat ``update_array`` (see :func:`layout_segments`). A
+    two-sided update goes to the buckets of both owners (once if they are the
+    same); a one-sided one (see :func:`decode_update`) only to its target's.
     """
     to_p = d < dist_thresh_p
     to_q = d < dist_thresh_q
     if to_p:
         bp = vertex_owner(p, n_threads)
         if to_q:
-            _write_bucket(update_array, local_counts, t, max_per_src, bp, p, q, d)
+            _write_bucket(update_array, cursor, bp, p, q, d)
             bq = vertex_owner(q, n_threads)
             if bq != bp:
-                _write_bucket(update_array, local_counts, t, max_per_src, bq, p, q, d)
+                _write_bucket(update_array, cursor, bq, p, q, d)
         else:
-            _write_bucket(update_array, local_counts, t, max_per_src, bp, p, ~q, d)
+            _write_bucket(update_array, cursor, bp, p, ~q, d)
     elif to_q:
         bq = vertex_owner(q, n_threads)
-        _write_bucket(update_array, local_counts, t, max_per_src, bq, q, ~p, d)
+        _write_bucket(update_array, cursor, bq, q, ~p, d)
+
+
+def make_segments(n_threads):
+    """A (n_threads, n_threads, 2) segment table for bucketed updates."""
+    return np.zeros((n_threads, n_threads, 2), dtype=np.int64)
+
+
+@numba.njit(inline="always")
+def _pairs_touching(n_a, n_b, own_a, own_b):
+    """Upper bound on the writes to one bucket from all pairs within ``n_a``
+    points (``own_a`` of them owned by the bucket) plus all ``n_a * n_b``
+    cross pairs with another ``n_b`` points (``own_b`` owned): every pair with
+    an endpoint in the bucket, i.e. all pairs minus those with neither."""
+    a = n_a - own_a
+    b = n_b - own_b
+    return (n_a * (n_a - 1) - a * (a - 1)) // 2 + n_a * n_b - a * b
+
+
+@numba.njit(parallel=True, cache=True, locals={"length": numba.int64})
+def count_leaf_segments(leaf_block, n_threads, segments):
+    """Store in ``segments[b, t, 1]`` an upper bound on the updates producer
+    ``t`` writes to bucket ``b`` in a leaf join of ``leaf_block`` (all pairs
+    within each -1 padded leaf; leaves dealt out in ceil(n / n_threads)
+    runs)."""
+    n_leaves = leaf_block.shape[0]
+    leaves_per_thread = (n_leaves + n_threads - 1) // n_threads
+    for t in numba.prange(n_threads):
+        owned = np.zeros(n_threads, dtype=np.int64)
+        total = np.zeros(n_threads, dtype=np.int64)
+        for leaf in range(
+            t * leaves_per_thread, min(n_leaves, (t + 1) * leaves_per_thread)
+        ):
+            for b in range(n_threads):
+                owned[b] = 0
+            length = 0
+            for i in range(leaf_block.shape[1]):
+                v = leaf_block[leaf, i]
+                if v < 0:
+                    break
+                owned[vertex_owner(v, n_threads)] += 1
+                length += 1
+            for b in range(n_threads):
+                total[b] += _pairs_touching(length, 0, owned[b], 0)
+        for b in range(n_threads):
+            segments[b, t, 1] = total[b]
+
+
+@numba.njit(
+    parallel=True, cache=True, locals={"n_new": numba.int64, "n_old": numba.int64}
+)
+def count_candidate_segments(new_candidate_block, old_candidate_block, n_threads, segments):
+    """Store in ``segments[b, t, 1]`` an upper bound on the updates producer
+    ``t`` writes to bucket ``b`` in an NN-descent local join of the block
+    (each row's new candidates paired with each other and with its old
+    candidates; rows dealt out in runs of n // n_threads + 1)."""
+    block_size = new_candidate_block.shape[0]
+    rows_per_thread = (block_size // n_threads) + 1
+    for t in numba.prange(n_threads):
+        own_new = np.zeros(n_threads, dtype=np.int64)
+        own_old = np.zeros(n_threads, dtype=np.int64)
+        total = np.zeros(n_threads, dtype=np.int64)
+        for r in range(rows_per_thread):
+            i = t * rows_per_thread + r
+            if i >= block_size:
+                break
+            for b in range(n_threads):
+                own_new[b] = 0
+                own_old[b] = 0
+            n_new = 0
+            for j in range(new_candidate_block.shape[1]):
+                v = new_candidate_block[i, j]
+                if v >= 0:
+                    own_new[vertex_owner(v, n_threads)] += 1
+                    n_new += 1
+            if n_new == 0:
+                continue
+            n_old = 0
+            for j in range(old_candidate_block.shape[1]):
+                v = old_candidate_block[i, j]
+                if v >= 0:
+                    own_old[vertex_owner(v, n_threads)] += 1
+                    n_old += 1
+            for b in range(n_threads):
+                total[b] += _pairs_touching(n_new, n_old, own_new[b], own_old[b])
+        for b in range(n_threads):
+            segments[b, t, 1] = total[b]
+
+
+@numba.njit(cache=True)
+def layout_segments(segments):
+    """Turn the counts in ``segments[:, :, 1]`` into consecutive segments,
+    bucket by bucket in producer order: ``segments[b, t] = (start, start)``
+    (empty until a producer records its end). Returns the rows needed."""
+    total = 0
+    for b in range(segments.shape[0]):
+        for t in range(segments.shape[1]):
+            count = segments[b, t, 1]
+            segments[b, t, 0] = total
+            segments[b, t, 1] = total
+            total += count
+    return total
+
+
+def mapped_empty(shape, dtype):
+    """An uninitialised array in its own anonymous memory mapping.
+
+    Pages are committed only when written and go back to the system as soon
+    as the array is freed. Update buffers are sized from upper bounds far
+    above what is written and replaced when they grow; from malloc, a freed
+    buffer's written pages can stay resident (macOS keeps freed large blocks
+    for reuse), which made each regrowth add to the peak RSS.
+    """
+    n = int(np.prod(shape))
+    buf = mmap.mmap(-1, max(n * np.dtype(dtype).itemsize, 1))
+    return np.frombuffer(buf, dtype=dtype, count=n).reshape(shape)
+
+
+class UpdateBuffer:
+    """A flat bucketed update buffer reused across blocks, and its segment
+    table.
+
+    Each segment (b, t) keeps a grow-only capacity, so it keeps its offset
+    from block to block until some block's counted upper bound outgrows it.
+    The bounds are far above the updates actually written (most pairs do
+    not beat a heap threshold), and only the pages written are resident:
+    fixed offsets make every block reuse the pages earlier blocks wrote,
+    where offsets laid out afresh per block would, over a build, touch most
+    of the (upper-bound sized) buffer.
+    """
+
+    def __init__(self, n_threads):
+        self.segments = make_segments(n_threads)
+        self.capacity = np.zeros((n_threads, n_threads), dtype=np.int64)
+        self.starts = np.zeros((n_threads, n_threads), dtype=np.int64)
+        self.update_array = None
+
+    def reserve(self):
+        """Lay out the segments counted in ``segments[:, :, 1]`` (see
+        count_leaf_segments, count_candidate_segments) and return a buffer
+        with room for them."""
+        counts = self.segments[:, :, 1]
+        if self.update_array is None or np.any(counts > self.capacity):
+            self.grow(counts + counts // 4)
+        self.segments[:, :, 0] = self.starts
+        self.segments[:, :, 1] = self.starts
+        return self.update_array
+
+    def grow(self, capacity):
+        """Make every segment's capacity at least ``capacity`` (n_threads,
+        n_threads), in a new buffer."""
+        self.update_array = None  # free the old buffer first
+        self.capacity = np.maximum(self.capacity, capacity)
+        ends = np.cumsum(self.capacity.ravel())
+        self.starts = (ends - self.capacity.ravel()).reshape(self.capacity.shape)
+        self.update_array = mapped_empty((max(int(ends[-1]), 1), 3), np.float32)
 
 
 @numba.njit(inline="always")
@@ -589,8 +751,8 @@ def apply_graph_update_array(
         numba.types.Tuple(
             (numba.int32[:, ::1], numba.float32[:, ::1], numba.uint8[:, ::1])
         ),
-        numba.float32[:, :, ::1],
-        numba.int32[:, ::1],
+        numba.float32[:, ::1],
+        numba.int64[:, :, ::1],
         numba.int64,
     ),
     parallel=True,
@@ -598,51 +760,131 @@ def apply_graph_update_array(
     locals={
         "n": numba.uint32,
         "t": numba.uint32,
-        "j": numba.uint32,
         "priorities": numba.float32[:, ::1],
         "indices": numba.int32[:, ::1],
         "flags": numba.uint8[:, ::1],
     },
 )
-def apply_sorted_graph_updates(
-    current_graph, update_array, n_updates_per_block, n_threads
-):
+def apply_sorted_graph_updates(current_graph, update_array, segments, n_threads):
     """
-    Apply pre-sorted graph updates where updates are bucketed by owning thread.
+    Apply graph updates bucketed by owning thread (see :func:`emit_sorted_update`).
 
-    Each thread processes only its own bucket, avoiding the need to scan all updates.
-    This provides O(updates_per_block) work per thread instead of O(total_updates).
-    Within a bucket the updates are read in producer order, so each heap
-    receives its pushes in the same order as with :func:`apply_graph_update_array`.
+    Each thread reads only its own bucket, ``segments[n, t]`` for every
+    producer t: O(updates for its vertices) work per thread, rather than a
+    scan of every update. Within a bucket the updates are read in producer
+    order, so each heap receives its pushes in the same order as with
+    :func:`apply_graph_update_array`.
     """
     n_changes = 0
     priorities = current_graph[1]
     indices = current_graph[0]
     flags = current_graph[2]
 
-    max_updates_per_thread = update_array.shape[1] // n_threads
-
     for n in numba.prange(n_threads):
-        # Process all updates in this block's bucket
-        # Updates were written by each thread at offset t * max_updates_per_thread
         for t in range(n_threads):
-            thread_start = t * max_updates_per_thread
-            thread_count = n_updates_per_block[n, t + 1]
-
-            for j in range(thread_count):
-                idx = thread_start + j
+            for idx in range(segments[n, t, 0], segments[n, t, 1]):
                 n_changes += apply_update_for_owner(
                     priorities,
                     indices,
                     flags,
-                    update_array[n, idx, 0],
-                    update_array[n, idx, 1],
-                    np.float32(update_array[n, idx, 2]),
+                    update_array[idx, 0],
+                    update_array[idx, 1],
+                    np.float32(update_array[idx, 2]),
                     n,
                     n_threads,
                 )
 
     return n_changes
+
+
+def unsorted_updates_per_thread(n_vertices, block_size, max_candidates, n_threads):
+    """Rows per thread of the unbucketed update buffer (``use_sorted_updates=
+    False``): every pair of the candidate rows one thread joins in a block of
+    ``block_size`` rows, but never more rows than a thread can get from
+    ``n_vertices``, so small (e.g. ``update()``) builds do not reserve room for
+    65536 rows."""
+    rows = min(block_size, n_vertices // n_threads + 1)
+    return int(
+        (max_candidates**2 + max_candidates * (max_candidates - 1) / 2) * rows
+    )
+
+
+# Leaves joined per thread per leaf-join pass.
+LEAVES_PER_THREAD = 64
+
+
+def bucketed_leaf_join(current_graph, leaf_array, n_threads, generate, *data_args):
+    """RP-tree leaf join into ``current_graph``, ``n_threads *
+    LEAVES_PER_THREAD`` leaves at a time.
+
+    ``generate(update_array, segments, leaf_block, dist_thresholds,
+    *data_args, n_threads)`` emits each block's pairs with
+    :func:`emit_sorted_update`, producer t taking ceil(n / n_threads) leaves;
+    each owner then applies its own bucket.
+    """
+    if leaf_array is None or leaf_array.ndim != 2 or leaf_array.shape[0] == 0:
+        return
+    buffer = UpdateBuffer(n_threads)
+    segments = buffer.segments
+    block_size = n_threads * LEAVES_PER_THREAD
+    # Size every segment for the largest count over all blocks up front (the
+    # counts are cheap), so the buffer is allocated once
+    capacity = np.zeros((n_threads, n_threads), dtype=np.int64)
+    for start in range(0, leaf_array.shape[0], block_size):
+        count_leaf_segments(leaf_array[start : start + block_size], n_threads, segments)
+        np.maximum(capacity, segments[:, :, 1], out=capacity)
+    buffer.grow(capacity)
+    for start in range(0, leaf_array.shape[0], block_size):
+        leaf_block = leaf_array[start : start + block_size]
+        count_leaf_segments(leaf_block, n_threads, segments)
+        update_array = buffer.reserve()
+        generate(
+            update_array, segments, leaf_block, current_graph[1][:, 0], *data_args,
+            n_threads,
+        )
+        apply_sorted_graph_updates(current_graph, update_array, segments, n_threads)
+
+
+class BucketedJoin:
+    """Workspace for bucketed NN-descent local joins: an :class:`UpdateBuffer`
+    sized from :func:`count_candidate_segments`."""
+
+    def __init__(self, n_threads):
+        self.n_threads = n_threads
+        self.buffer = UpdateBuffer(n_threads)
+        self.segments = self.buffer.segments
+
+    def reserve_iteration(self, new_candidates, old_candidates, block_size):
+        """Count every block of an iteration first and grow the buffer once
+        for the largest (later blocks then fit): reallocating whenever one
+        block outgrows the last one churns memory (freed large blocks can
+        stay resident on macOS)."""
+        capacity = np.zeros_like(self.buffer.capacity)
+        for start in range(0, new_candidates.shape[0], block_size):
+            count_candidate_segments(
+                new_candidates[start : start + block_size],
+                old_candidates[start : start + block_size],
+                self.n_threads,
+                self.segments,
+            )
+            np.maximum(capacity, self.segments[:, :, 1], out=capacity)
+        if np.any(capacity > self.buffer.capacity):
+            self.buffer.grow(capacity + capacity // 4)
+
+    def __call__(self, current_graph, new_block, old_block, generate, *data_args):
+        """Join one block of candidates with ``generate(update_array,
+        segments, new_block, old_block, dist_thresholds, *data_args,
+        n_threads)`` and apply the updates; returns the number of heap
+        changes."""
+        count_candidate_segments(new_block, old_block, self.n_threads, self.segments)
+        update_array = self.buffer.reserve()
+        generate(
+            update_array, self.segments, new_block, old_block,
+            current_graph[1][:, 0], *data_args, self.n_threads,
+        )
+        return apply_sorted_graph_updates(
+            current_graph, update_array, self.segments, self.n_threads
+        )
 
 
 @numba.njit(inline="always")
@@ -693,7 +935,9 @@ def count_new_occurrences(
     """occurrences[b]: how many new-candidate lists b could enter this
     iteration, i.e. new entries listing b (forward) plus new entries in b's own
     row (reverse). Cross-block counts go through the same owner buckets as
-    :func:`build_candidates_owner`'s reverse edges."""
+    :func:`build_candidates_owner`'s reverse edges; ``reverse_dst`` is a
+    workspace, replaced by a new one of the size counted if it is too small.
+    Returns the workspace used."""
     n_vertices = current_indices.shape[0]
     n_neighbors = current_indices.shape[1]
     block_size = n_vertices // n_threads + 1
@@ -717,6 +961,8 @@ def count_new_occurrences(
             bucket_bounds[t, b] = total
             total += count
         bucket_bounds[t, n_threads] = total
+    if reverse_dst.shape[0] < total:
+        reverse_dst = np.empty(total, dtype=reverse_dst.dtype)
     for t in numba.prange(n_threads):
         cursor = bucket_bounds[t, :n_threads].copy()
         for i in range(t * block_size, min((t + 1) * block_size, n_vertices)):
@@ -741,6 +987,7 @@ def count_new_occurrences(
         for t in range(n_threads):
             for k in range(bucket_bounds[t, b], bucket_bounds[t, b + 1]):
                 occurrences[reverse_dst[k]] += 1
+    return reverse_dst
 
 
 @numba.njit(
@@ -780,8 +1027,12 @@ def build_candidates_owner(
     previous call (``active``) are reset. On the first call the workspace must
     be (-1, inf) and ``active`` all ones.
 
-    ``reverse_dst`` and ``reverse_src`` need room for n_vertices * n_neighbors
-    entries; ``bucket_bounds`` has shape (n_threads, n_threads + 1).
+    ``reverse_dst`` and ``reverse_src`` are workspaces for the cross-block
+    reverse edges: if they are smaller than a phase's count of those (at most
+    n_vertices * n_neighbors), new ones of that size are made, so callers may
+    pass empty arrays. They are returned, after the candidate arrays, for
+    the caller to pass to the next call. ``bucket_bounds`` has shape
+    (n_threads, n_threads + 1).
 
     With ``cap > 0`` each new-candidate occurrence is subject to
     :func:`_keep_candidate` (see ``CANDIDATE_CAP_MULTIPLIER``), hashed with
@@ -795,7 +1046,7 @@ def build_candidates_owner(
     capped = cap > 0.0
     occurrences = np.zeros(n_vertices if capped else 1, dtype=np.int32)
     if capped:
-        count_new_occurrences(
+        reverse_dst = count_new_occurrences(
             current_indices,
             current_flags,
             n_threads,
@@ -850,6 +1101,10 @@ def build_candidates_owner(
                 bucket_bounds[t, b] = total
                 total += count
             bucket_bounds[t, n_threads] = total
+        if total > reverse_dst.shape[0]:
+            reverse_dst = np.empty(total, dtype=np.int32)
+        if total > reverse_src.shape[0]:
+            reverse_src = np.empty(total, dtype=np.int32)
 
         # 3. scan own rows: push local edges, scatter cross-block reverse edges
         for t in numba.prange(n_threads):
@@ -922,4 +1177,4 @@ def build_candidates_owner(
                 ):
                     current_flags[i, j] = 0
 
-    return new_candidate_indices, old_candidate_indices
+    return new_candidate_indices, old_candidate_indices, reverse_dst, reverse_src
