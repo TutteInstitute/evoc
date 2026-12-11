@@ -501,6 +501,9 @@ def refine_positions_layout(
     updated = positions.copy()
     adam_m = np.zeros_like(positions)
     adam_v = np.zeros_like(positions)
+    # Gradient scratch, one row per point, allocated once rather than per
+    # point per epoch (only used with use_adam)
+    grads = np.zeros((n, dim), dtype=np.float32)
     for epoch in range(n_epochs):
         alpha = alphas[epoch]
         step = 1.0 if use_adam else alpha
@@ -508,7 +511,9 @@ def refine_positions_layout(
             if np.isnan(positions[i, 0]):
                 continue
             current = updated[i]
-            grad = np.zeros(dim, dtype=np.float32)
+            grad = grads[i]
+            if use_adam:
+                grad[:] = 0.0
             state = states[i]
             for j in range(k):
                 idx = indices[i, j]
