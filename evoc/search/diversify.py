@@ -7,6 +7,7 @@ import numba
 import numpy as np
 from numba.extending import overload
 
+from ..integer_dot import prefetch_row
 from ._pynnd_utils import hash_uniform
 from .kernels import (
     FLOAT32_EPS,
@@ -78,8 +79,10 @@ def _occluded(
     return False
 
 
-@numba.njit(parallel=True, fastmath=True, cache=True)
-def diversify(indices, distances, data, inv_norms, seed, prune_probability=1.0):
+def diversify(
+    indices, distances, data, inv_norms, seed, prune_probability=1.0,
+    prefetch_lines=None,
+):
     """Relative-neighbourhood pruning of each row of a k-NN graph, in place.
 
     Each row (without self, sorted by increasing distance) is scanned in order;
@@ -93,7 +96,26 @@ def diversify(indices, distances, data, inv_norms, seed, prune_probability=1.0):
     similarity of the edge (i, u) and only converted to a distance (a
     logarithm) inside the band, so the result is exactly that of comparing
     distances (see :func:`evoc.search.kernels.closer_than`).
+
+    While a candidate is tested, the row of the next one is prefetched
+    (``prefetch_lines`` cache lines of it; None uses the search's default,
+    :func:`evoc.search.cached_search.default_prefetch_lines`): the candidates
+    are scattered rows, and waiting for them dominated the time.
     """
+    if prefetch_lines is None:
+        from .cached_search import default_prefetch_lines
+
+        prefetch_lines = default_prefetch_lines(data)
+    return _diversify(
+        indices, distances, data, inv_norms, seed, prune_probability,
+        np.int64(prefetch_lines),
+    )
+
+
+@numba.njit(parallel=True, fastmath=True, cache=True)
+def _diversify(
+    indices, distances, data, inv_norms, seed, prune_probability, prefetch_lines
+):
     n, k = indices.shape
     n_chunks = min(n, 8 * numba.get_num_threads())
     chunk = (n + n_chunks - 1) // max(n_chunks, 1)
@@ -101,12 +123,23 @@ def diversify(indices, distances, data, inv_norms, seed, prune_probability=1.0):
         batch_m = np.empty(4, dtype=np.int64)
         batch_c = np.empty(4, dtype=indices.dtype)
         sims = np.empty(4, dtype=np.float32)
-        for i in range(c * chunk, min(n, (c + 1) * chunk)):
+        end = min(n, (c + 1) * chunk)
+        for i in range(c * chunk, end):
             n_retained = 1
             for j in range(1, k):
                 u = indices[i, j]
                 if u < 0:
                     break
+                # The next candidate's row, or the first one of this chunk's
+                # next row (rows of other chunks are being rewritten)
+                if j + 1 < k:
+                    upcoming = indices[i, j + 1]
+                elif i + 1 < end:
+                    upcoming = indices[i + 1, 1]
+                else:
+                    upcoming = -1
+                if upcoming >= 0:
+                    prefetch_row(data, upcoming, prefetch_lines)
                 d_iu = distances[i, j]
                 if inv_norms.shape[0] > 0:
                     inv_u = inv_norms[u]
