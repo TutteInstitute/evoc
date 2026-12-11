@@ -388,24 +388,19 @@ def weighted_positions(indices, weights, embedding):
     n, k = indices.shape
     dim = embedding.shape[1]
     result = np.full((n, dim), np.nan, dtype=np.float32)
-    # One accumulator per chunk of rows, not one allocation per row
-    n_chunks = min(n, 8 * numba.get_num_threads())
-    chunk = (n + n_chunks - 1) // max(n_chunks, 1)
-    for c in numba.prange(n_chunks):
-        acc = np.empty(dim, dtype=np.float64)
-        for i in range(c * chunk, min(n, (c + 1) * chunk)):
-            total = 0.0
-            acc[:] = 0.0
-            for j in range(k):
-                idx = indices[i, j]
-                if idx < 0 or weights[i, j] <= 0.0:
-                    continue
-                total += weights[i, j]
-                for d in range(dim):
-                    acc[d] += weights[i, j] * embedding[idx, d]
-            if total > 0.0:
-                for d in range(dim):
-                    result[i, d] = acc[d] / total
+    for i in numba.prange(n):
+        total = 0.0
+        acc = np.zeros(dim, dtype=np.float64)
+        for j in range(k):
+            idx = indices[i, j]
+            if idx < 0 or weights[i, j] <= 0.0:
+                continue
+            total += weights[i, j]
+            for d in range(dim):
+                acc[d] += weights[i, j] * embedding[idx, d]
+        if total > 0.0:
+            for d in range(dim):
+                result[i, d] = acc[d] / total
     return result
 
 

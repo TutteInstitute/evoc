@@ -106,19 +106,23 @@ def diversify(
         from .cached_search import default_prefetch_lines
 
         prefetch_lines = default_prefetch_lines(data)
+    # Rows go in chunks (scratch is allocated per chunk); the chunk count is
+    # an argument because a numba function that calls get_num_threads
+    # cannot be cached
+    n_chunks = min(indices.shape[0], 8 * numba.get_num_threads())
     return _diversify(
-        indices, distances, data, inv_norms, seed, prune_probability,
-        np.int64(prefetch_lines),
+        indices, distances, data, inv_norms, seed, np.float64(prune_probability),
+        np.int64(prefetch_lines), np.int64(max(n_chunks, 1)),
     )
 
 
 @numba.njit(parallel=True, fastmath=True, cache=True)
 def _diversify(
-    indices, distances, data, inv_norms, seed, prune_probability, prefetch_lines
+    indices, distances, data, inv_norms, seed, prune_probability, prefetch_lines,
+    n_chunks,
 ):
     n, k = indices.shape
-    n_chunks = min(n, 8 * numba.get_num_threads())
-    chunk = (n + n_chunks - 1) // max(n_chunks, 1)
+    chunk = (n + n_chunks - 1) // n_chunks
     for c in numba.prange(n_chunks):
         batch_m = np.empty(4, dtype=np.int64)
         batch_c = np.empty(4, dtype=indices.dtype)
