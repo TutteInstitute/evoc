@@ -203,15 +203,18 @@ def bench_predict(name, X, Q, yq, modes, widths, rounds):
 
     from evoc import EVoC
     from evoc.search import prepare_search
+    from evoc.prediction import training_data
 
     model = EVoC(random_state=0, prediction_data=True).fit(X)
-    pdata = model.prediction_data_
     labels_layer = model._labels_layer()
 
     def index_for(mode, seed):
         kwargs = quantization_kwargs(mode)
+        # The model's stored rows are in its search index's order once that
+        # is built; this index is built from them in sample order
         return prepare_search(
-            pdata.data, model.nn_inds_, model.nn_dists_, random_state=seed, **kwargs
+            training_data(model.prediction_data_), model.nn_inds_, model.nn_dists_,
+            random_state=seed, **kwargs
         )
 
     configs = [("exact", None, 0, 0.1), ("exact", None, 1, 0.1)]

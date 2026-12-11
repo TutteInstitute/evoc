@@ -185,6 +185,7 @@ def update_knn_graph(
     seed_new_edges=True,
     keep=None,
     inv_norms=None,
+    positions=None,
 ):
     """Update a k-NN graph (as returned by ``knn_graph``): remove samples and
     add new ones.
@@ -211,6 +212,11 @@ def update_knn_graph(
     inv_norms : array or None
         Inverse row norms of int8 data (current then new); computed if None.
 
+    positions : array of shape (n_current,) or None
+        If the rows of ``data`` are stored permuted (as an EVoC model's are
+        once its search index is built), the row of ``data`` holding each
+        current sample; None if ``data`` is in sample order.
+
     Returns
     -------
     data_all : array of shape (n_kept + n_new, n_features)
@@ -228,7 +234,14 @@ def update_knn_graph(
     n_old = int(keep.sum())
     n_new = new_data.shape[0]
     n_all = n_old + n_new
-    data_all = np.ascontiguousarray(np.vstack([data[keep], new_data]))
+    # Kept rows (in sample order) then the new ones, written straight into
+    # the result (no intermediate copy of the kept rows)
+    kept_rows = np.flatnonzero(keep)
+    if positions is not None:
+        kept_rows = np.asarray(positions)[kept_rows]
+    data_all = np.empty((n_all, data.shape[1]), dtype=data.dtype)
+    np.take(data, kept_rows, axis=0, out=data_all[:n_old])
+    data_all[n_old:] = new_data
 
     old_rows, old_dists = _remap_rows(nn_inds[keep, 1:], nn_dists[keep, 1:], old_to_new)
     affected = np.flatnonzero(np.any(old_rows < 0, axis=1)).astype(np.int32)
@@ -436,7 +449,8 @@ def stable_relabel(old_labels, new_labels, min_new_label=None):
 
 
 def resolve_expired(
-    X_expired, data, search_index, n_candidates=16, candidate_width=None
+    X_expired, data, search_index, n_candidates=16, candidate_width=None,
+    positions=None,
 ):
     """Which current rows to keep, given the rows to expire.
 
@@ -448,6 +462,8 @@ def resolve_expired(
     uses the direction of float vectors).
 
     ``candidate_width`` is passed to the search (quantized indexes only).
+    ``positions``, if the rows of ``data`` are stored permuted, gives the row
+    of ``data`` holding each current sample (see :func:`update_knn_graph`).
 
     Returns a boolean keep mask of shape (n_rows,).
     """
@@ -490,24 +506,35 @@ def resolve_expired(
     candidates, _ = search_index.query(
         expired, k, epsilon=0.2, candidate_width=candidate_width
     )
+    if positions is None:
+        def stored(samples):
+            return data[samples]
+
+        first_feature = data[:, 0]
+    else:
+        positions = np.asarray(positions)
+
+        def stored(samples):
+            return data[positions[samples]]
+
+        first_feature = data[:, 0][positions]
+
     if data.dtype == np.float32:
         tolerance = 1e-5
 
-        def matches(row, positions):
-            return np.all(np.abs(data[positions] - row) <= tolerance, axis=1)
+        def matches(row, samples):
+            return np.all(np.abs(stored(samples) - row) <= tolerance, axis=1)
 
         def may_match(row, first_values):
             return np.abs(first_values - row[0]) <= tolerance
 
     else:
 
-        def matches(row, positions):
-            return np.all(data[positions] == row, axis=1)
+        def matches(row, samples):
+            return np.all(stored(samples) == row, axis=1)
 
         def may_match(row, first_values):
             return first_values == row[0]
-
-    first_feature = data[:, 0]
 
     for i in range(queries.shape[0]):
         row = queries[i]

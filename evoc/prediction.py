@@ -41,7 +41,9 @@ PredictionData = namedtuple(
     "PredictionData",
     [
         # training data as the search code uses it: float data L2 normalised
-        # float32, int8 and bit-packed uint8 data as given
+        # float32, int8 and bit-packed uint8 data as given. Its rows are in
+        # search-tree order once the model's search index is built (shared
+        # with the index rather than copied); see data_order
         "data",
         # np.float32, np.int8 or np.uint8
         "input_dtype",
@@ -59,9 +61,35 @@ PredictionData = namedtuple(
         "core_distances",
         # dict of the fit parameters predict and update need
         "params",
+        # None while ``data`` is in training-row order; otherwise row i of
+        # ``data`` is training row data_order[i] (int32[n_samples]). Everything
+        # else here is in training-row order. (Defaults to None, so pickles
+        # from before the field existed load.)
+        "data_order",
     ],
+    defaults=(None,),
 )
 PredictionData.__doc__ = """Everything ``predict`` and ``update`` need from a fit."""
+
+
+def training_data(pdata):
+    """``pdata.data`` in training-row order (a reordered copy if the rows are
+    stored in search-tree order)."""
+    if pdata.data_order is None:
+        return pdata.data
+    out = np.empty_like(pdata.data)
+    out[pdata.data_order] = pdata.data
+    return out
+
+
+def data_positions(pdata):
+    """Row of ``pdata.data`` holding each training row (None when the rows are
+    in training-row order)."""
+    if pdata.data_order is None:
+        return None
+    from .search.search_graph import inverse_permutation
+
+    return inverse_permutation(pdata.data_order)
 
 
 def as_cluster_ids(clusters):
@@ -588,11 +616,16 @@ def embedding_layer_labels(attached_by_tree, hierarchy, arrays_by_tree):
     return labels, strengths
 
 
-def predict_from_positions(positions, pdata, embedding_tree, arrays_by_tree, exclude=None):
+def predict_from_positions(
+    positions, pdata, embedding_tree, arrays_by_tree, exclude=None,
+    core_distances=None,
+):
     """Cluster labels for points at ``positions`` in the node embedding.
 
     ``exclude``, if given, is a training index per row to leave out of the
     neighbours (for predicting training points from their own positions).
+    ``core_distances``, if given, is ``pdata.core_distances`` as float64 (a
+    model keeps it with its tree arrays rather than converting it per call).
     """
     hierarchy = pdata.hierarchy
     min_samples = max(int(hierarchy.min_samples), 1)
@@ -620,11 +653,13 @@ def predict_from_positions(positions, pdata, embedding_tree, arrays_by_tree, exc
         )
     else:
         core_query = np.zeros(n, dtype=np.float64)
+    if core_distances is None:
+        core_distances = pdata.core_distances.astype(np.float64)
     nearest, lambdas = nearest_mutual_reachability(
         indices,
         distances.astype(np.float64),
         core_query,
-        pdata.core_distances.astype(np.float64),
+        core_distances,
     )
     attached_by_tree = [
         place_in_tree(

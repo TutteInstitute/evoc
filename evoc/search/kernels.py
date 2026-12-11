@@ -251,6 +251,165 @@ def _ov_four_distances_to(
     return impl
 
 
+# --------------------------------------------------------------------------- raw similarities
+# For code that only compares distances (diversify): the similarity behind
+# each output-unit distance, computed with exactly the arithmetic of
+# distance_to (the same loops, and the int8 norms-first rounding order), so
+# that comparisons made on similarities agree with comparisons of distances.
+@numba.njit(fastmath=True, inline="always", boundscheck=False, cache=True)
+def float_dot(x, y):
+    # The loop of float_distance
+    s = np.float32(0.0)
+    for t in range(x.shape[0]):
+        s += x[t] * y[t]
+    return s
+
+
+@numba.njit(fastmath=True, inline="always", boundscheck=False, cache=True)
+def bit_jaccard(x, y):
+    """The Jaccard similarity of bit_distance (0 when neither has set bits)."""
+    dim = x.shape[0]
+    n_words = dim // 8
+    both = np.uint64(0)
+    either = np.uint64(0)
+    for w in range(n_words):
+        offset = w * 8
+        x_val = load_u64_unaligned(x, offset)
+        y_val = load_u64_unaligned(y, offset)
+        both += popcnt_u64(x_val & y_val)
+        either += popcnt_u64(x_val | y_val)
+    for d in range(n_words * 8, dim):
+        both += popcnt_u8(x[d] & y[d])
+        either += popcnt_u8(x[d] | y[d])
+    if either == 0:
+        return np.float32(0.0)
+    return np.float32(both) / np.float32(either)
+
+
+def similarity_to(query, query_inv_norm, data, inv_norms, candidate):
+    """The similarity (cosine, or Jaccard for bit-packed data) whose output-unit
+    distance :func:`distance_to` returns (see :func:`closer_than`)."""
+    raise NotImplementedError("similarity_to is only available in numba code")
+
+
+@overload(similarity_to, jit_options={"fastmath": True})
+def _ov_similarity_to(query, query_inv_norm, data, inv_norms, candidate):
+    if data.dtype == numba.types.uint8:
+
+        def impl(query, query_inv_norm, data, inv_norms, candidate):
+            return bit_jaccard(query, data[candidate])
+
+    elif data.dtype == numba.types.int8 and _native_int8(query, data):
+
+        def impl(query, query_inv_norm, data, inv_norms, candidate):
+            return int8_similarity(
+                dot_s8(data, candidate, query), query_inv_norm, inv_norms[candidate]
+            )
+
+    elif data.dtype == numba.types.int8:
+        # The plain loop of int8_distance, product in its order
+        def impl(query, query_inv_norm, data, inv_norms, candidate):
+            y = data[candidate]
+            s = np.int32(0)
+            for t in range(query.shape[0]):
+                s += np.int32(query[t]) * np.int32(y[t])
+            return np.float32(s) * query_inv_norm * inv_norms[candidate]
+
+    else:
+
+        def impl(query, query_inv_norm, data, inv_norms, candidate):
+            return float_dot(query, data[candidate])
+
+    return impl
+
+
+def four_similarities_to(query, query_inv_norm, data, inv_norms, candidates, out):
+    """:func:`similarity_to` for the four rows ``data[candidates[:4]]`` into
+    ``out``, identical to four single calls. Only int8 data (C order) is
+    batched, with the exact four-row integer dot; float and bit-packed rows
+    are scored one at a time (a four-row float dot could round differently)."""
+    raise NotImplementedError("four_similarities_to is only available in numba code")
+
+
+@overload(four_similarities_to, jit_options={"fastmath": True})
+def _ov_four_similarities_to(query, query_inv_norm, data, inv_norms, candidates, out):
+    if data.dtype == numba.types.int8 and _native_int8(query, data):
+
+        def impl(query, query_inv_norm, data, inv_norms, candidates, out):
+            s0, s1, s2, s3 = dot4_s8(
+                data, candidates[0], candidates[1], candidates[2], candidates[3], query
+            )
+            out[0] = int8_similarity(s0, query_inv_norm, inv_norms[candidates[0]])
+            out[1] = int8_similarity(s1, query_inv_norm, inv_norms[candidates[1]])
+            out[2] = int8_similarity(s2, query_inv_norm, inv_norms[candidates[2]])
+            out[3] = int8_similarity(s3, query_inv_norm, inv_norms[candidates[3]])
+
+    else:
+
+        def impl(query, query_inv_norm, data, inv_norms, candidates, out):
+            for q in range(4):
+                out[q] = similarity_to(query, query_inv_norm, data, inv_norms, candidates[q])
+
+    return impl
+
+
+# Relative margin of the similarity bands below: -log2 changes by
+# 1.44e-4 across it, far more than the rounding of a float32 log2 or of a
+# float32 distance below 256 (at most 1.5e-5).
+SIMILARITY_BAND = 1e-4
+
+
+@numba.njit(inline="always", cache=True)
+def similarity_band(distance):
+    """``(low, high)`` similarities around the output-unit ``distance``.
+
+    A similarity at or above ``high`` gives a distance strictly below
+    ``distance`` (when ``distance > 0``); one at or below ``low`` gives a
+    distance strictly above it. Between them, compute the distance.
+    """
+    t = np.exp2(-np.float64(distance))
+    return t * (1.0 - SIMILARITY_BAND), t * (1.0 + SIMILARITY_BAND)
+
+
+def closer_than(s, data, distance, low, high):
+    """Whether similarity ``s`` (from :func:`similarity_to`) gives an output
+    distance strictly below ``distance``, with ``(low, high) =
+    similarity_band(distance)``. The answer is exactly that of comparing the
+    distances, but needs a logarithm only for ``s`` inside the band."""
+    raise NotImplementedError("closer_than is only available in numba code")
+
+
+@overload(closer_than, jit_options={"fastmath": True})
+def _ov_closer_than(s, data, distance, low, high):
+    if data.dtype == numba.types.uint8:
+
+        def impl(s, data, distance, low, high):
+            # No overlap scores as inf, never closer; distances are >= 0
+            if s <= 0.0 or not distance > 0.0:
+                return False
+            if s >= high:
+                return True
+            if s <= low:
+                return False
+            return jaccard_to_output(s) < distance
+
+    else:
+
+        def impl(s, data, distance, low, high):
+            if not distance > 0.0:
+                return False
+            if s <= 0.0:
+                # As similarity_to_output scores a non-positive cosine
+                s = EXP_NEG_INF
+            if s >= high:
+                return True
+            if s <= low:
+                return False
+            return similarity_to_output(s) < distance
+
+    return impl
+
+
 # --------------------------------------------------------------------------- bulk helpers
 @numba.njit(parallel=True, fastmath=True, cache=True)
 def pair_distances(data, inv_norms, rows, cols):
@@ -329,18 +488,35 @@ def prepare_data(data):
     is int8.
     """
     from ..int8_nndescent import int8_inverse_norms
+    from ..knn_graph import rows_are_unit_norm
 
     if data.dtype == np.uint8:
         return np.ascontiguousarray(data), np.zeros(0, dtype=np.float32)
     if data.dtype == np.int8:
         data = np.ascontiguousarray(data)
         return data, int8_inverse_norms(data)
+    if data.dtype in (np.float32, np.float64) and data.ndim == 2:
+        # Parallel read-only check: already normalised data (the usual case,
+        # and always the case for an index built from an EVoC model's
+        # prediction data) is used as is, without a serial pass over it
+        if rows_are_unit_norm(data):
+            return (
+                np.ascontiguousarray(data, dtype=np.float32),
+                np.zeros(0, dtype=np.float32),
+            )
+        normalise = True
+    else:
+        normalise = None
     norms = np.einsum("ij,ij->i", data, data)
     np.sqrt(norms, norms)
     norms[norms == 0.0] = 1.0
-    if np.allclose(norms, 1.0):
+    if normalise is None:
+        normalise = not np.allclose(norms, 1.0)
+    if not normalise:
         data = np.ascontiguousarray(data, dtype=np.float32)
     else:
+        # The same arithmetic as ever (float32 division by the einsum norms),
+        # so stored data, and search results, are unchanged
         data = np.array(data, dtype=np.float32, order="C", copy=True)
         data /= norms[:, np.newaxis]
     return data, np.zeros(0, dtype=np.float32)

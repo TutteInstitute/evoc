@@ -229,6 +229,49 @@ def permute_rows(data, order):
     return out
 
 
+@numba.njit(cache=True)
+def permute_rows_inplace(data, order):
+    """Reorder the rows of ``data`` in place so that row ``a`` becomes the old
+    row ``order[a]`` (``data[:] = data[order]`` without an n x d temporary).
+
+    Follows the cycles of the permutation with one row of scratch, so it
+    needs ``n`` bytes of flags and one row rather than a second copy of
+    ``data``. Returns ``data``.
+    """
+    n = order.shape[0]
+    if n != data.shape[0]:
+        raise ValueError("order must have one entry per row of data")
+    done = np.zeros(n, dtype=np.uint8)
+    row = np.empty(data.shape[1], dtype=data.dtype)
+    for start in range(n):
+        if done[start]:
+            continue
+        done[start] = 1
+        source = order[start]
+        if source == start:
+            continue
+        row[:] = data[start]
+        target = start
+        while source != start:
+            # A repeated or out-of-range entry would never close the cycle
+            if source < 0 or source >= n or done[source]:
+                raise ValueError("order is not a permutation")
+            data[target] = data[source]
+            done[source] = 1
+            target = source
+            source = order[source]
+        data[target] = row
+    return data
+
+
+def inverse_permutation(order):
+    """``inverse`` with ``inverse[order[a]] = a``."""
+    order = np.asarray(order)
+    inverse = np.empty(order.shape[0], dtype=np.int32)
+    inverse[order] = np.arange(order.shape[0], dtype=np.int32)
+    return inverse
+
+
 def build_search_graph(neighbor_indices, neighbor_distances, max_degree):
     """Symmetrised, degree-pruned search graph from diversified k-NN rows.
 
