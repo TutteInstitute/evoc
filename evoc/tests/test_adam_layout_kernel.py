@@ -103,10 +103,11 @@ def test_negatives_for_firing(c):
 
 # ----------------------------------------------- kernel against a reference
 from evoc.node_embedding import (  # noqa: E402
+    ADAM_LOOKUP_BITS,
     attraction_coefficient,
     get_range_limits,
-    make_attraction_table,
-    make_repulsion_table,
+    make_adam_attraction_table,
+    make_adam_repulsion_table,
     projection_order_and_source_ranks,
     radial_lookup,
     resolve_source_samples,
@@ -188,7 +189,9 @@ def reference_source_gradient(source, embedding, indptr, indices, rates, epoch, 
         delta = current - embedding[row]
         t = np.float32(np.dot(delta, delta))
         if t > 0:
-            coeff = -1.0 if attraction_table is None else radial_lookup(t, attraction_table)
+            coeff = -1.0 if attraction_table is None else radial_lookup(
+                t, attraction_table, ADAM_LOOKUP_BITS
+            )
             coeff = attraction_coefficient(t, noise_level) if coeff < 0 else -coeff
             gradient += coeff * delta
     for row in negative_rows:
@@ -196,9 +199,13 @@ def reference_source_gradient(source, embedding, indptr, indices, rates, epoch, 
         t = np.float32(np.dot(delta, delta))
         if tanh_cap:
             if t > 0:
-                coeff = -1.0 if repulsion_table is None else radial_lookup(t, repulsion_table)
+                coeff = -1.0 if repulsion_table is None else radial_lookup(
+                    t, repulsion_table, ADAM_LOOKUP_BITS
+                )
                 if coeff < 0:
                     coeff = tanh_repulsion_coefficient(t, gamma, scale)
+                else:
+                    coeff *= min(gamma, 16.0)
                 gradient += coeff * delta
         elif t > 1e-2:
             coeff = scale * gamma * 4.0 / ((1.0 + 0.25 * t) * t)
@@ -224,10 +231,10 @@ def test_source_samples_and_forces_match_reference(dim, mode):
     else:
         order, ranks = np.arange(n, dtype=np.int64), np.arange(n, dtype=np.int64)
     if mode == "tables":
-        tables = (make_attraction_table(noise_level), make_repulsion_table(gamma, scale))
+        tables = (make_adam_attraction_table(noise_level), make_adam_repulsion_table(scale))
     else:
         tables = (None, None)
-    dummy = np.zeros(1, dtype=np.float64)
+    dummy = np.zeros(1, dtype=np.float32)
     hash_key = splitmix64(1234567)
     fired_edges = np.empty(64, np.intp)
     positive_rows = np.empty(64, np.intp)
@@ -251,6 +258,7 @@ def test_source_samples_and_forces_match_reference(dim, mode):
                 np.float32(noise_level), np.float32(gamma), np.float32(scale),
                 np.float32(1.0), tanh_cap,
                 dummy if tables[1] is None else tables[1], tables[1] is not None,
+                np.float32(min(gamma, 16.0)),
                 dummy if tables[0] is None else tables[0], tables[0] is not None,
             )
             expected, positives = reference_source_gradient(
@@ -298,3 +306,49 @@ def test_weyl_negatives_cover_the_window_evenly():
     ]
     counts = np.histogram(np.array(starts) / 2.0**32, bins=10, range=(0, 1))[0]
     assert counts.min() > 150
+
+
+@pytest.mark.parametrize("gamma", [0.5, 2.0, 6.0, 16.0, 40.0])
+@pytest.mark.parametrize("scale", [1.0, 0.3])
+def test_adam_tables_match_direct(gamma, scale):
+    # One gamma-free repulsion table times min(gamma, 16) gives every epoch's
+    # coefficient; both float32 tables are within 1e-4 of the direct values
+    repulsion = make_adam_repulsion_table(scale)
+    attraction = make_adam_attraction_table(0.5)
+    t = (np.float32(2.0) ** np.random.RandomState(0).uniform(-38, 18, 20000)).astype(np.float32)
+    tabled = np.array([radial_lookup(x, repulsion, ADAM_LOOKUP_BITS) for x in t])
+    assert np.all(tabled >= 0)
+    direct = np.array([tanh_repulsion_coefficient(x, gamma, scale) for x in t])
+    np.testing.assert_allclose(min(gamma, 16.0) * tabled, direct, rtol=1e-4)
+    tabled = np.array([radial_lookup(x, attraction, ADAM_LOOKUP_BITS) for x in t])
+    direct = np.array([attraction_coefficient(x, 0.5) for x in t])
+    np.testing.assert_allclose(-tabled, direct, rtol=1e-4)
+    # Outside the table the lookup defers to the direct formula
+    for x in (np.float32(2.0**-45), np.float32(2.0**21)):
+        assert radial_lookup(x, repulsion, ADAM_LOOKUP_BITS) == -1.0
+
+
+def test_adam_layout_uses_tables_by_default(monkeypatch):
+    import evoc.node_embedding as ne
+    from scipy.sparse import csr_matrix
+
+    rng = np.random.RandomState(0)
+    embedding, indptr, indices, _ = random_graph(rng, 300, 8, 4)
+    graph = csr_matrix((np.ones(indices.shape[0], np.float32), indices, indptr), shape=(300, 300))
+    graph = graph.maximum(graph.T).tocsr()
+    built = []
+    original = ne.make_adam_repulsion_table
+    monkeypatch.setattr(ne, "make_adam_repulsion_table", lambda s: built.append(s) or original(s))
+
+    def run(**kwargs):
+        return ne.node_embedding(
+            graph, 4, 20, initial_embedding=embedding.copy(), optimizer="adam",
+            gradient_cap="tanh", random_state=np.random.RandomState(1), **kwargs,
+        )
+
+    default = run()
+    # Built once (gamma changes every epoch, the table does not)
+    assert built == [1.0]
+    np.testing.assert_array_equal(default, run(use_lookup_table=True))
+    assert not np.array_equal(default, run(use_lookup_table=False))
+    np.testing.assert_allclose(default, run(use_lookup_table=False), atol=1e-2)

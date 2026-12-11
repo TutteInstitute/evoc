@@ -286,6 +286,9 @@ TANH_CAP = 16.0
 LOOKUP_BITS = 9
 LOOKUP_MIN_EXPONENT = 87
 LOOKUP_MAX_EXPONENT = 147
+# The Adam kernel's tables: float32 with 2^7 bins per octave (31 KB each
+# instead of 246 KB, within 1e-4 of the direct values)
+ADAM_LOOKUP_BITS = 7
 MIN_NEGATIVE_SELECTION_RANGE = 200
 # Below this size, waking numba threads costs more than a serial np.argsort
 PARALLEL_ARGSORT_MIN_SIZE = 32_768
@@ -334,6 +337,24 @@ def make_repulsion_table(gamma, scale, bits=LOOKUP_BITS):
                 r = np.sqrt(t)
                 table[index] = min(gamma, TANH_CAP) * np.tanh(c * r / gamma) / r
     return table
+
+
+def make_adam_repulsion_table(negative_sample_scale):
+    """The Adam kernel's repulsion table: ``make_repulsion_table`` for
+    gamma = 1 in float32 with ``ADAM_LOOKUP_BITS`` bins per octave. The tanh
+    cap's argument does not depend on gamma (the coefficient is
+    min(gamma, 16) * tanh(4 s r / ((1 + r^2/4)(0.001 + r^2))) / r), so one
+    table times min(gamma, 16) serves every epoch of a given scale s."""
+    return make_repulsion_table(
+        1.0, float(negative_sample_scale), ADAM_LOOKUP_BITS
+    ).astype(np.float32)
+
+
+def make_adam_attraction_table(noise_level):
+    """The Adam kernel's attraction table (float32, ``ADAM_LOOKUP_BITS``)."""
+    return make_attraction_table(float(noise_level), ADAM_LOOKUP_BITS).astype(
+        np.float32
+    )
 
 
 @numba.njit(cache=True)
@@ -816,11 +837,15 @@ def source_forces(
     tanh_cap,
     repulsion_table,
     use_repulsion_table,
+    repulsion_table_scale,
     attraction_table,
     use_attraction_table,
 ):
     """Add a resolved source's attractive and repulsive gradients to its
-    update row (attraction first, then repulsion)."""
+    update row (attraction first, then repulsion). The tables have
+    ``ADAM_LOOKUP_BITS`` bins per octave; the repulsion table holds the
+    coefficient for gamma = 1, which ``repulsion_table_scale`` = min(gamma, 16)
+    scales to the epoch's (see ``make_adam_repulsion_table``)."""
     dim = embedding.shape[1]
     current = embedding[from_node]
     for j in range(n_pos):
@@ -829,7 +854,9 @@ def source_forces(
         if dist_squared > 0.0:
             grad_coeff = -1.0
             if use_attraction_table:
-                grad_coeff = radial_lookup(dist_squared, attraction_table)
+                grad_coeff = radial_lookup(
+                    dist_squared, attraction_table, ADAM_LOOKUP_BITS
+                )
             if grad_coeff < 0.0:
                 grad_coeff = attraction_coefficient(dist_squared, noise_level)
             else:
@@ -844,11 +871,15 @@ def source_forces(
             if dist_squared > 0.0:
                 grad_coeff = -1.0
                 if use_repulsion_table:
-                    grad_coeff = radial_lookup(dist_squared, repulsion_table)
+                    grad_coeff = radial_lookup(
+                        dist_squared, repulsion_table, ADAM_LOOKUP_BITS
+                    )
                 if grad_coeff < 0.0:
                     grad_coeff = tanh_repulsion_coefficient(
                         dist_squared, gamma, negative_sample_scale
                     )
+                else:
+                    grad_coeff *= repulsion_table_scale
                 for d in range(dim):
                     updates[from_node, d] += grad_coeff * (current[d] - other[d])
         elif dist_squared > 1e-2:
@@ -887,6 +918,7 @@ def adam_layout_epoch(
     tanh_cap,
     repulsion_table,
     use_repulsion_table,
+    repulsion_table_scale,
     attraction_table,
     use_attraction_table,
     attraction_scale,
@@ -977,6 +1009,7 @@ def adam_layout_epoch(
                         tanh_cap,
                         repulsion_table,
                         use_repulsion_table,
+                        repulsion_table_scale,
                         attraction_table,
                         use_attraction_table,
                     )
@@ -1336,7 +1369,7 @@ def node_embedding(
     optimizer=None,
     gradient_cap="clip",
     repulsion_strength=1.0,
-    use_lookup_table=False,
+    use_lookup_table=None,
     negative_selection_range=None,
     exclude_graph_neighbors=False,
     negative_sample_scale=None,
@@ -1417,12 +1450,15 @@ def node_embedding(
         Multiplier on the repulsion schedule gamma, which rises linearly from
         0.5 to 1.5 over the epochs. Not supported by 'legacy_hogwild'.
 
-    use_lookup_table : bool, default=False
+    use_lookup_table : bool or None, default=None
         Evaluate the attractive coefficient and (with ``gradient_cap='tanh'``)
         the capped repulsive coefficient from radial lookup tables in d^2
         (UMAP master), with linear interpolation on float32 exponent / mantissa
-        bins and direct evaluation outside the tabulated range. The tables are
-        rebuilt when gamma changes, i.e. every epoch.
+        bins and direct evaluation outside the tabulated range. None uses them
+        with the 'adam' optimizer (float32 tables with 2^7 bins per octave; the
+        repulsion table is built once per negative-sample scale) and not with
+        the others (float64 tables with 2^9 bins per octave, the repulsion
+        table rebuilt every epoch as gamma changes).
 
     negative_selection_range : float, int or None, default=None
         Hard-negative mining (UMAP 0.6): each epoch the rows are ordered by a
@@ -1471,6 +1507,9 @@ def node_embedding(
         The learned low-dimensional embedding of the graph vertices.
     """
     optimizer = resolve_optimizer(optimizer, reproducible_flag)
+    if use_lookup_table is None:
+        use_lookup_table = optimizer == "adam"
+    use_lookup_table = bool(use_lookup_table)
     if gradient_cap not in GRADIENT_CAPS:
         raise ValueError(
             f"gradient_cap should be 'clip' or 'tanh', not {gradient_cap!r}"
@@ -1766,12 +1805,20 @@ def _optimize_layout(
         force_ratio_anchor = -1.0
         adaptation_random_state = np.random.RandomState(42)
 
-    attraction_table = (
-        make_attraction_table(float(noise_level))
-        if use_lookup_table
-        else np.zeros(1, dtype=np.float64)
-    )
-    repulsion_table = np.zeros(1, dtype=np.float64)
+    if optimizer == "adam":
+        attraction_table = (
+            make_adam_attraction_table(noise_level)
+            if use_lookup_table
+            else np.zeros(1, dtype=np.float32)
+        )
+        repulsion_table = np.zeros(1, dtype=np.float32)
+    else:
+        attraction_table = (
+            make_attraction_table(float(noise_level))
+            if use_lookup_table
+            else np.zeros(1, dtype=np.float64)
+        )
+        repulsion_table = np.zeros(1, dtype=np.float64)
     table_key = None
     alpha = np.float32(initial_alpha)
 
@@ -1801,9 +1848,15 @@ def _optimize_layout(
                     np.log(raw_scale / neg_scale), np.log(0.9), np.log(1.1)
                 )
                 neg_scale *= float(np.exp(0.1 * log_change))
-        if use_lookup_table and tanh_cap and table_key != (gamma, neg_scale):
-            repulsion_table = make_repulsion_table(gamma, neg_scale)
-            table_key = (gamma, neg_scale)
+        if use_lookup_table and tanh_cap:
+            if optimizer == "adam":
+                # gamma-free table: rebuilt only when the scale changes
+                if table_key != neg_scale:
+                    repulsion_table = make_adam_repulsion_table(neg_scale)
+                    table_key = neg_scale
+            elif table_key != (gamma, neg_scale):
+                repulsion_table = make_repulsion_table(gamma, neg_scale)
+                table_key = (gamma, neg_scale)
 
         if optimizer == "adam":
             firing_rates, negatives_per_firing = edge_schedule
@@ -1828,6 +1881,7 @@ def _optimize_layout(
                 bool(tanh_cap),
                 repulsion_table,
                 bool(use_lookup_table and tanh_cap),
+                np.float32(min(gamma, TANH_CAP)),
                 attraction_table,
                 bool(use_lookup_table),
                 np.float32(attraction_scale),

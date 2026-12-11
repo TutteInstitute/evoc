@@ -808,7 +808,7 @@ def recursive_init(
     repulsion_strength=4.0,
     negative_selection_range=0.5,
     adam_alpha=0.5,
-    use_lookup_table=False,
+    use_lookup_table=None,
     procrustes=True,
     scaling=1.0,
     return_stats=False,
@@ -854,8 +854,9 @@ def recursive_init(
         a fraction of the level's size.
     adam_alpha : float, default=0.5
         UMAP's initial learning rate of the coarse Adam layouts.
-    use_lookup_table : bool, default=False
-        Radial lookup tables in the coarse layouts.
+    use_lookup_table : bool or None, default=None
+        Radial lookup tables in the coarse layouts (None: node_embedding's
+        default, on for Adam).
     procrustes : bool, default=True
         Rotate each expanded level onto the anchor coordinates.
     scaling : float, default=1.0
@@ -889,7 +890,7 @@ def recursive_init(
         repulsion_strength=float(repulsion_strength),
         negative_selection_range=float(negative_selection_range),
         adam_alpha=float(adam_alpha),
-        use_lookup_table=bool(use_lookup_table),
+        use_lookup_table=None if use_lookup_table is None else bool(use_lookup_table),
         procrustes=bool(procrustes),
     )
     anchor, anchor_mask = anchor_reference(data, n_components, anchor_sample_size, random_state)
