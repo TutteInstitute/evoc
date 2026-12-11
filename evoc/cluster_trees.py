@@ -501,6 +501,9 @@ def get_single_cluster_label_vector(
 
     for i in range(tree.child.shape[0]):
         n = tree.child[i]
+        if n >= n_samples:
+            # A cluster node, not a point (writing it would overrun result).
+            continue
         cur_lambda = tree.lambda_val[i]
         if cluster_selection_epsilon > 0.0:
             if cur_lambda >= 1 / cluster_selection_epsilon:
@@ -527,26 +530,45 @@ def get_cluster_label_vector(
 
     if len(tree.parent) == 0:
         return np.full(n_samples, -1, dtype=np.intp)
+    node_label = _selected_ancestor_labels(tree, clusters)
+    return _point_labels(tree, node_label, n_samples)
+
+
+@numba.njit(cache=True)
+def _selected_ancestor_labels(tree, clusters):
+    """For every node of ``tree``, the rank (in sorted order) of its nearest
+    selected ancestor-or-self among ``clusters``, or -1 if it has none. The
+    root never carries a label."""
     root_cluster = tree.parent.min()
+    n_nodes = max(tree.parent.max(), tree.child.max()) + 1
+    node_label = np.full(n_nodes, -1, dtype=np.intp)
+    selected = np.zeros(n_nodes, dtype=np.bool_)
+    sorted_clusters = np.sort(clusters)
+    for rank in range(sorted_clusters.shape[0]):
+        cluster = sorted_clusters[rank]
+        if root_cluster < cluster < n_nodes:
+            node_label[cluster] = rank
+            selected[cluster] = True
+
+    # Cluster rows, parents before children (cluster ids grow down the tree).
+    cluster_rows = np.where(tree.child > root_cluster)[0]
+    order = np.argsort(tree.child[cluster_rows], kind="mergesort")
+    for k in range(order.shape[0]):
+        row = cluster_rows[order[k]]
+        child = tree.child[row]
+        if not selected[child]:
+            node_label[child] = node_label[tree.parent[row]]
+    return node_label
+
+
+@numba.njit(parallel=True, cache=True)
+def _point_labels(tree, node_label, n_samples):
     result = np.full(n_samples, -1, dtype=np.intp)
-    cluster_label_map = {c: n for n, c in enumerate(np.sort(clusters))}
-
-    disjoint_set = ds_rank_create(max(tree.parent.max() + 1, tree.child.max() + 1))
-    clusters = set(clusters)
-
-    for n in range(tree.parent.shape[0]):
-        child = tree.child[n]
-        parent = tree.parent[n]
-        if child not in clusters:
-            ds_union_by_rank(disjoint_set, parent, child)
-
-    for n in range(n_samples):
-        cluster = ds_find(disjoint_set, n)
-        if cluster <= root_cluster:
-            result[n] = -1
-        else:
-            result[n] = cluster_label_map[cluster]
-
+    root_cluster = tree.parent.min()
+    for row in numba.prange(tree.child.shape[0]):
+        point = tree.child[row]
+        if point < root_cluster and point < n_samples:
+            result[point] = node_label[tree.parent[row]]
     return result
 
 
@@ -563,23 +585,42 @@ def max_lambdas(tree, clusters):
 
 
 @numba.njit(cache=True)
+def _selected_max_lambdas(tree, sorted_clusters):
+    """Largest lambda of a single point leaving each selected cluster (by
+    rank), as :func:`max_lambdas` computes it."""
+    n_nodes = max(tree.parent.max(), tree.child.max()) + 1
+    rank_of = np.full(n_nodes, -1, dtype=np.intp)
+    for rank in range(sorted_clusters.shape[0]):
+        cluster = sorted_clusters[rank]
+        if 0 <= cluster < n_nodes:
+            rank_of[cluster] = rank
+    result = np.zeros(sorted_clusters.shape[0], dtype=np.float64)
+    for row in range(tree.parent.shape[0]):
+        rank = rank_of[tree.parent[row]]
+        if rank >= 0 and tree.child_size[row] == 1:
+            result[rank] = max(result[rank], np.float64(tree.lambda_val[row]))
+    return result
+
+
+@numba.njit(parallel=True, cache=True)
 def get_point_membership_strength_vector(tree, clusters, labels):
     result = np.zeros(labels.shape[0], dtype=np.float32)
-    deaths = max_lambdas(tree, set(clusters))
+    if tree.parent.shape[0] == 0:
+        return result
+    sorted_clusters = np.sort(clusters)
+    deaths = _selected_max_lambdas(tree, sorted_clusters)
     root_cluster = tree.parent.min()
-    cluster_index_map = {n: c for n, c in enumerate(np.sort(clusters))}
 
-    for n in range(tree.child.shape[0]):
+    for n in numba.prange(tree.child.shape[0]):
         point = tree.child[n]
         if point >= root_cluster or labels[point] < 0:
             continue
 
-        cluster = cluster_index_map[labels[point]]
-        max_lambda = deaths[cluster]
+        max_lambda = deaths[labels[point]]
         if max_lambda == 0.0 or not np.isfinite(tree.lambda_val[n]):
             result[point] = 1.0
         else:
-            lambda_val = min(tree.lambda_val[n], max_lambda)
+            lambda_val = min(np.float64(tree.lambda_val[n]), max_lambda)
             result[point] = lambda_val / max_lambda
 
     return result
