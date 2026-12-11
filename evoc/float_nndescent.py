@@ -12,8 +12,8 @@ from .common_nndescent import (
     build_candidates_owner,
     CANDIDATE_CAP_MULTIPLIER,
     apply_graph_update_array,
-    apply_update_for_owner,
     BucketedJoin,
+    bucketed_leaf_join,
     emit_update,
     emit_sorted_update,
     unsorted_updates_per_thread,
@@ -415,9 +415,9 @@ def make_float_forest(data, rng_states, leaf_size=30, max_depth=200):
 
 
 @numba.njit(
-    numba.float32[:, :, ::1](
-        numba.float32[:, :, ::1],
-        numba.int32[::1],
+    numba.void(
+        numba.float32[:, ::1],
+        numba.int64[:, :, ::1],
         numba.types.Array(numba.types.int32, 2, "C", readonly=True),
         numba.float32[:],
         numba.types.Array(numba.types.float32, 2, "C", readonly=True),
@@ -431,22 +431,21 @@ def make_float_forest(data, rng_states, leaf_size=30, max_depth=200):
         "t": numba.uint16,
         "r": numba.uint32,
         "n": numba.uint32,
-        "idx": numba.uint32,
         "data_p": numba.types.Array(numba.types.float32, 1, "C", readonly=True),
     },
     cache=True,
 )
-def generate_leaf_updates_float(
-    updates, n_updates_per_thread, leaf_block, dist_thresholds, data, n_threads
+def generate_sorted_leaf_updates_float(
+    update_array, segments, leaf_block, dist_thresholds, data, n_threads
 ):
+    """Leaf join of ``leaf_block``: every pair within each leaf, emitted
+    bucketed by owning thread (see ``emit_sorted_update``) into the segments
+    laid out by ``count_leaf_segments`` / ``layout_segments``."""
     block_size = leaf_block.shape[0]
-    # Ceiling division: the update buffer holds block_size / n_threads leaves'
-    # worth of pairs per thread, so a thread must not be given one more.
     rows_per_thread = (block_size + n_threads - 1) // n_threads
 
-    max_updates = updates.shape[1]
     for t in numba.prange(n_threads):
-        idx = 0
+        cursor = segments[:, t, 0].copy()
         for r in range(rows_per_thread):
             n = t * rows_per_thread + r
             if n >= block_size:
@@ -467,76 +466,20 @@ def generate_leaf_updates_float(
 
                     d = fast_cosine(data_p, data[q])
                     # One-sided where only one heap can take it (see emit_update)
-                    if idx < max_updates:
-                        idx = emit_update(
-                            updates, t, idx, p, q, d, dist_thresholds[p], dist_thresholds[q]
-                        )
-
-        n_updates_per_thread[t] = idx
-
-    return updates
-
-
-@numba.njit(
-    [
-        numba.void(
-            numba.types.Array(numba.types.float32, 2, "C", readonly=True),
-            numba.types.Tuple(
-                (numba.int32[:, ::1], numba.float32[:, ::1], numba.uint8[:, ::1])
-            ),
-            numba.types.optional(
-                numba.types.Array(numba.types.int32, 2, "C", readonly=True)
-            ),
-            numba.types.int32,
-        ),
-    ],
-    locals={
-        "d": numba.float32,
-        "p": numba.int32,
-        "q": numba.int32,
-        "i": numba.uint16,
-        "updates": numba.float32[:, :, ::1],
-        "n_updates_per_thread": numba.int32[::1],
-    },
-    parallel=True,
-    cache=True,
-)
-def init_rp_tree_float(data, current_graph, leaf_array, n_threads):
-    n_leaves = leaf_array.shape[0]
-    block_size = n_threads * 64
-    n_blocks = n_leaves // block_size
-
-    max_leaf_size = leaf_array.shape[1]
-    updates_per_thread = (
-        int(block_size * max_leaf_size * (max_leaf_size - 1) / (2 * n_threads)) + 1
-    )
-    updates = np.zeros((n_threads, updates_per_thread, 3), dtype=np.float32)
-    n_updates_per_thread = np.zeros(n_threads, dtype=np.int32)
-
-    for i in range(n_blocks + 1):
-        block_start = i * block_size
-        block_end = min(n_leaves, (i + 1) * block_size)
-
-        leaf_block = leaf_array[block_start:block_end]
-        dist_thresholds = current_graph[1][:, 0]
-
-        updates = generate_leaf_updates_float(
-            updates, n_updates_per_thread, leaf_block, dist_thresholds, data, n_threads
-        )
-
-        for t in numba.prange(n_threads):
-            for j in range(n_threads):
-                for k in range(n_updates_per_thread[j]):
-                    apply_update_for_owner(
-                        current_graph[1],
-                        current_graph[0],
-                        current_graph[2],
-                        updates[j, k, 0],
-                        updates[j, k, 1],
-                        np.float32(updates[j, k, 2]),
-                        t,
-                        n_threads,
+                    emit_sorted_update(
+                        update_array, cursor, p, q, d,
+                        dist_thresholds[p], dist_thresholds[q], n_threads,
                     )
+
+        for b in range(n_threads):
+            segments[b, t, 1] = cursor[b]
+
+
+def init_rp_tree_float(data, current_graph, leaf_array, n_threads):
+    """Initialise the heaps from the RP-tree leaves (all pairs per leaf)."""
+    bucketed_leaf_join(
+        current_graph, leaf_array, n_threads, generate_sorted_leaf_updates_float, data
+    )
 
 
 @numba.njit(

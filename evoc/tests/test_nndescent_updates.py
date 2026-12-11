@@ -294,6 +294,26 @@ def test_sorted_candidate_join_stays_inside_its_segments(n_threads):
     assert np.all(written <= bound) and written.sum() > 0
 
 
+@pytest.mark.parametrize("n_threads", [1, 4])
+def test_sorted_leaf_join_fills_its_segments(n_threads):
+    """With every heap open, the leaf join writes exactly the counted pairs."""
+    from evoc.float_nndescent import generate_sorted_leaf_updates_float
+
+    rs = np.random.RandomState(5)
+    n = 2000
+    data = _unit_rows(n, 8, 5)
+    thresholds = np.full(n, np.inf, dtype=np.float32)
+    block = _leaf_block(rs, 50, 10, n)
+    segments = np.zeros((n_threads, n_threads, 2), dtype=np.int64)
+    count_leaf_segments(block, n_threads, segments)
+    expected = segments[:, :, 1].copy()
+    total = layout_segments(segments)
+    updates = np.full((total, 3), np.nan, dtype=np.float32)
+    generate_sorted_leaf_updates_float(updates, segments, block, thresholds, data, n_threads)
+    np.testing.assert_array_equal(segments[:, :, 1] - segments[:, :, 0], expected)
+    assert not np.isnan(updates).any()
+
+
 # ----------------------------------------------------------------- candidate cap
 def _random_knn_graph(rs, n, k, flag_probability=0.5):
     indices = np.empty((n, k), dtype=np.int32)
