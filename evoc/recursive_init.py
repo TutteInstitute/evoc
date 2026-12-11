@@ -122,7 +122,8 @@ def _sampled_mean_if_finite(data, rows, n_chunks):
 
 @numba.njit(parallel=True, cache=True)
 def _centered_product(data, rows, mean, right):
-    """``(data[rows] - mean) @ right`` in float64."""
+    """``(data[rows] - mean) @ right`` in float64, with non-finite entries
+    of ``data`` replaced by their column's mean (UMAP 4d80b8c)."""
     n_rows = rows.shape[0]
     n_features, width = right.shape
     shift = np.zeros(width, dtype=np.float64)
@@ -135,6 +136,8 @@ def _centered_product(data, rows, mean, right):
         acc = np.zeros(width, dtype=np.float64)
         for j in range(n_features):
             value = np.float64(data[row, j])
+            if not np.isfinite(value):
+                value = mean[j]
             for t in range(width):
                 acc[t] += value * right[j, t]
         for t in range(width):
@@ -144,7 +147,8 @@ def _centered_product(data, rows, mean, right):
 
 @numba.njit(parallel=True, cache=True)
 def _centered_transpose_product(data, rows, mean, left, n_chunks):
-    """``(data[rows] - mean).T @ left`` in float64."""
+    """``(data[rows] - mean).T @ left`` in float64, with non-finite entries
+    of ``data`` replaced by their column's mean."""
     n_rows = rows.shape[0]
     n_features = data.shape[1]
     width = left.shape[1]
@@ -158,6 +162,8 @@ def _centered_transpose_product(data, rows, mean, left, n_chunks):
                 left_sums[chunk, t] += left[r, t]
             for j in range(n_features):
                 value = np.float64(data[row, j])
+                if not np.isfinite(value):
+                    value = mean[j]
                 for t in range(width):
                     partial[chunk, j, t] += value * left[r, t]
     result = np.zeros((n_features, width), dtype=np.float64)
@@ -808,7 +814,7 @@ def recursive_init(
     repulsion_strength=4.0,
     negative_selection_range=0.5,
     adam_alpha=0.5,
-    use_lookup_table=False,
+    use_lookup_table=None,
     procrustes=True,
     scaling=1.0,
     return_stats=False,
@@ -854,8 +860,9 @@ def recursive_init(
         a fraction of the level's size.
     adam_alpha : float, default=0.5
         UMAP's initial learning rate of the coarse Adam layouts.
-    use_lookup_table : bool, default=False
-        Radial lookup tables in the coarse layouts.
+    use_lookup_table : bool or None, default=None
+        Radial lookup tables in the coarse layouts (None: node_embedding's
+        default, on for Adam).
     procrustes : bool, default=True
         Rotate each expanded level onto the anchor coordinates.
     scaling : float, default=1.0
@@ -889,7 +896,7 @@ def recursive_init(
         repulsion_strength=float(repulsion_strength),
         negative_selection_range=float(negative_selection_range),
         adam_alpha=float(adam_alpha),
-        use_lookup_table=bool(use_lookup_table),
+        use_lookup_table=None if use_lookup_table is None else bool(use_lookup_table),
         procrustes=bool(procrustes),
     )
     anchor, anchor_mask = anchor_reference(data, n_components, anchor_sample_size, random_state)
