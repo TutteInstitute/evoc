@@ -1,7 +1,9 @@
 import pickle
 
+import numba
 import numpy as np
 import pytest
+from numba.extending import overload
 from sklearn.datasets import make_blobs
 
 from evoc.knn_graph import knn_graph
@@ -11,9 +13,13 @@ from evoc.search.kernels import (
     internal_distances,
     internal_to_output,
     output_to_internal,
+    closer_than,
+    jaccard_to_output,
     pair_distances,
     prepare_data,
     query_distances,
+    similarity_band,
+    similarity_to_output,
 )
 
 N_TRAIN = 3000
@@ -598,3 +604,88 @@ def test_index_pickle_keeps_codes(monkeypatch):
     np.testing.assert_array_equal(old._codes.codes, index._codes.codes)
     for a, b in zip(old.query(test, 10), expected):
         np.testing.assert_array_equal(a, b)
+
+
+# ------------------------------------------------------------ diversify kernels
+@numba.njit
+def _closer_both(sims, distances, data):
+    fast = np.empty((sims.shape[0], distances.shape[0]), dtype=np.bool_)
+    slow = np.empty_like(fast)
+    for a in range(sims.shape[0]):
+        for b in range(distances.shape[0]):
+            low, high = similarity_band(distances[b])
+            fast[a, b] = closer_than(sims[a], data, distances[b], low, high)
+            slow[a, b] = _output_of(sims[a], data) < distances[b]
+    return fast, slow
+
+
+def _output_of(s, data):
+    raise NotImplementedError
+
+
+@overload(_output_of, jit_options={"fastmath": True})
+def _ov_output_of(s, data):
+    if data.dtype == numba.types.uint8:
+        return lambda s, data: jaccard_to_output(s)
+    return lambda s, data: similarity_to_output(s)
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.uint8])
+def test_closer_than_matches_distance_comparison(dtype):
+    from evoc.search.kernels import EXP_NEG_INF
+
+    rng = np.random.default_rng(0)
+    sims = np.concatenate([
+        rng.random(2000), 1 - rng.random(500) * 1e-4, rng.random(200) * 1e-30,
+        [0.0, -0.5, 1.0, 1.0 + 1e-6, 2.0, EXP_NEG_INF, np.nextafter(1, 0)],
+    ]).astype(np.float32)
+    # Distances of some of the similarities themselves (ties), nudged by an ulp
+    data = np.zeros((1, 1), dtype=dtype)
+    base = -np.log2(np.maximum(sims[::7], EXP_NEG_INF)).astype(np.float32)
+    distances = np.concatenate([
+        base, np.nextafter(base, np.float32(np.inf)), np.nextafter(base, np.float32(0)),
+        [0.0, 126.0, 127.0, np.inf],
+    ]).astype(np.float32)
+    distances = np.maximum(distances, 0).astype(np.float32)
+    fast, slow = _closer_both(sims, distances, data)
+    np.testing.assert_array_equal(fast, slow)
+
+
+@pytest.mark.parametrize("prune_probability", [1.0, 0.6])
+def test_diversify_matches_distance_comparisons(fitted, prune_probability):
+    """diversify decides on similarities; the result is the reference
+    algorithm's, which compares output-unit distances."""
+    from evoc.search.kernels import FLOAT32_EPS, pair_distances
+    from evoc.search._pynnd_utils import hash_uniform
+
+    _, train, _, nn_inds, nn_dists, _ = fitted
+    data, inv = prepare_data(train)
+    rows = np.ascontiguousarray(nn_inds[:, 1:], dtype=np.int32)
+    dists = np.ascontiguousarray(nn_dists[:, 1:], dtype=np.float32)
+    got_rows, got_dists = diversify(
+        rows.copy(), dists.copy(), data, inv, np.int64(9), np.float64(prune_probability)
+    )
+    for i in range(0, rows.shape[0], 11):
+        kept = [0]
+        for j in range(1, rows.shape[1]):
+            u = rows[i, j]
+            occluders = [m for m in kept if dists[i, m] > FLOAT32_EPS]
+            d_uc = pair_distances(
+                data, inv, np.full(len(occluders), u, dtype=np.int32),
+                rows[i, occluders].astype(np.int32),
+            )
+            # m (for the pruning hash) is the occluder's position among the
+            # retained neighbours
+            pruned = any(
+                d < dists[i, j]
+                and (
+                    prune_probability >= 1.0
+                    or hash_uniform(9, i, j, kept.index(m)) < prune_probability
+                )
+                for m, d in zip(occluders, d_uc)
+            )
+            if not pruned:
+                kept.append(j)
+        expected = np.full(rows.shape[1], -1, dtype=np.int32)
+        expected[: len(kept)] = rows[i, kept]
+        np.testing.assert_array_equal(got_rows[i], expected)
