@@ -2,9 +2,9 @@ import numpy as np
 import numba
 
 from .numba_kdtree import build_kdtree
-from .boruvka import parallel_boruvka
+from .boruvka import boruvka_mst
 from .cluster_trees import (
-    mst_to_linkage_tree,
+    linkage_tree_from_edges,
     condense_tree,
     extract_leaves,
     get_cluster_label_vector,
@@ -171,12 +171,11 @@ def binary_search_for_n_clusters(
     Returns ``(labels, strengths)``, plus the condensed tree and the selected
     cluster ids (leaves) if ``return_tree`` is True.
     """
-    numba_tree = build_kdtree(data.astype(np.float32))
-    edges = parallel_boruvka(
-        numba_tree, n_threads, min_samples=min_samples, reproducible=False
+    numba_tree = build_kdtree(np.ascontiguousarray(data, dtype=np.float32))
+    mst_left, mst_right, mst_weights, _ = boruvka_mst(
+        numba_tree, min_samples=min_samples
     )
-    sorted_mst = edges[np.argsort(edges.T[2])]
-    uncondensed_tree = mst_to_linkage_tree(sorted_mst)
+    uncondensed_tree = linkage_tree_from_edges(mst_left, mst_right, mst_weights)
 
     n_samples = data.shape[0]
 

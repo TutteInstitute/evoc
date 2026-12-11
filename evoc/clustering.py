@@ -8,9 +8,9 @@ from sklearn.utils import check_array, check_random_state
 from sklearn.utils.validation import check_is_fitted
 
 from .numba_kdtree import build_kdtree
-from .boruvka import parallel_boruvka
+from .boruvka import boruvka_mst
 from .cluster_trees import (
-    mst_to_linkage_tree,
+    linkage_tree_from_edges,
     condense_tree,
     mask_condensed_tree,
     extract_leaves,
@@ -162,8 +162,8 @@ def build_cluster_layers(
         layers to be built on top of this base.
 
     reproducible_flag : bool, default=False
-        Whether to ensure reproducible results by using deterministic algorithms
-        where possible.
+        Ignored: the minimum spanning tree, and so the clustering, is the same
+        for any number of threads. Kept for compatibility.
 
     min_similarity_threshold : float, default=0.2
         The minimum similarity threshold for cluster layer selection. Peaks that result
@@ -219,18 +219,12 @@ def build_cluster_layers(
     membership_strength_layers = []
     persistence_scores = []
 
-    n_threads = numba.get_num_threads()
-
     effective_min_samples = min_cluster_size if min_samples is None else min_samples
-    numba_tree = build_kdtree(data.astype(np.float32))
-    edges = parallel_boruvka(
-        numba_tree,
-        n_threads,
-        min_samples=effective_min_samples,
-        reproducible=reproducible_flag,
+    numba_tree = build_kdtree(np.ascontiguousarray(data, dtype=np.float32))
+    mst_left, mst_right, mst_weights, core_distances = boruvka_mst(
+        numba_tree, min_samples=effective_min_samples
     )
-    sorted_mst = edges[np.argsort(edges.T[2])]
-    uncondensed_tree = mst_to_linkage_tree(sorted_mst)
+    uncondensed_tree = linkage_tree_from_edges(mst_left, mst_right, mst_weights)
     if base_n_clusters is not None:
         leaves, clusters, strengths, base_tree = _binary_search_for_n_clusters(
             uncondensed_tree, base_n_clusters, n_samples=n_samples, return_tree=True
@@ -328,9 +322,6 @@ def build_cluster_layers(
             min_cluster_size=min_cluster_size,
             min_samples=effective_min_samples,
             n_samples=n_samples,
-        )
-        core_distances = embedding_core_distances(
-            data, effective_min_samples, tree=numba_tree
         )
         return (
             cluster_layers,

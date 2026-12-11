@@ -512,3 +512,114 @@ def test_linkage_merge_data_comprehensive():
     # Test path compression in find
     assert linkage_merge_find(linkage_data, 0) == 8  # Should find root cluster
     assert linkage_merge_find(linkage_data, 2) == 8  # Should find same root
+
+
+def _reference_labels_and_strengths(tree, clusters, n_samples):
+    """Plain-Python statement of the label and strength rules: a point takes
+    the rank of its nearest selected ancestor (never the root), and its
+    strength is its lambda over the largest lambda of a single point leaving
+    that cluster."""
+    parent_of = dict(zip(tree.child.tolist(), tree.parent.tolist()))
+    root = int(tree.parent.min())
+    ranks = {c: r for r, c in enumerate(sorted(int(c) for c in clusters))}
+    death = {c: 0.0 for c in ranks}
+    for p, s, lam in zip(tree.parent.tolist(), tree.child_size.tolist(),
+                         tree.lambda_val.tolist()):
+        if p in death and s == 1:
+            death[p] = max(death[p], lam)
+    labels = np.full(n_samples, -1, dtype=np.intp)
+    strengths = np.zeros(n_samples, dtype=np.float32)
+    for row in range(tree.child.shape[0]):
+        point = int(tree.child[row])
+        if point >= n_samples:
+            continue
+        node = int(tree.parent[row])
+        while node != root and node not in ranks:
+            node = parent_of[node]
+        if node == root:
+            continue
+        labels[point] = ranks[node]
+        lam = float(tree.lambda_val[row])
+        if death[node] == 0.0 or not np.isfinite(lam):
+            strengths[point] = 1.0
+        else:
+            strengths[point] = min(lam, death[node]) / death[node]
+    return labels, strengths
+
+
+class TestLabelExtraction:
+    """get_cluster_label_vector / get_point_membership_strength_vector against
+    the plain-Python rules, for leaves and other antichains of clusters."""
+
+    @pytest.fixture
+    def condensed(self):
+        from evoc.boruvka import boruvka_mst
+        from evoc.numba_kdtree import build_kdtree
+        from evoc.cluster_trees import linkage_tree_from_edges
+
+        X, _ = make_blobs(n_samples=3000, centers=12, cluster_std=1.5,
+                          random_state=3)
+        X = X.astype(np.float32)
+        left, right, weights, _ = boruvka_mst(build_kdtree(X), min_samples=5)
+        tree = condense_tree(linkage_tree_from_edges(left, right, weights), 15)
+        return tree, X.shape[0]
+
+    def _antichains(self, tree, rng):
+        parent_of = dict(zip(tree.child.tolist(), tree.parent.tolist()))
+        root = int(tree.parent.min())
+        clusters = [int(c) for c in np.unique(tree.parent) if c != root]
+        yield np.asarray(extract_leaves(tree), dtype=np.int64)
+        for _ in range(10):
+            picked = []
+            for c in rng.permutation(clusters)[: rng.integers(2, len(clusters))]:
+                node, ok = parent_of.get(int(c)), True
+                while node is not None:
+                    if node in picked:
+                        ok = False
+                        break
+                    node = parent_of.get(node)
+                if ok and not any(
+                    self._is_ancestor(int(c), p, parent_of) for p in picked
+                ):
+                    picked.append(int(c))
+            if len(picked) >= 2:
+                yield np.sort(np.asarray(picked, dtype=np.int64))
+
+    @staticmethod
+    def _is_ancestor(a, b, parent_of):
+        node = parent_of.get(b)
+        while node is not None:
+            if node == a:
+                return True
+            node = parent_of.get(node)
+        return False
+
+    def test_matches_reference(self, condensed):
+        tree, n = condensed
+        rng = np.random.default_rng(0)
+        n_checked = 0
+        for selection in self._antichains(tree, rng):
+            labels = get_cluster_label_vector(tree, selection, 0.0, n)
+            strengths = get_point_membership_strength_vector(tree, selection, labels)
+            ref_labels, ref_strengths = _reference_labels_and_strengths(
+                tree, selection, n
+            )
+            np.testing.assert_array_equal(labels, ref_labels)
+            np.testing.assert_array_equal(strengths, ref_strengths)
+            n_checked += 1
+        assert n_checked >= 3
+
+    def test_single_cluster_ignores_cluster_rows(self, condensed):
+        # Cluster nodes (ids >= n) appear as children in the tree; the
+        # single-cluster path must only label points.
+        tree, n = condensed
+        cluster = int(np.unique(tree.parent)[1])
+        labels = get_cluster_label_vector(tree, np.array([cluster]), 0.0, n)
+        assert labels.shape == (n,)
+        assert set(np.unique(labels)) <= {-1, 0}
+        max_lambda = tree.lambda_val[tree.parent == cluster].max()
+        expected = np.full(n, -1, dtype=np.intp)
+        for child, lam in zip(tree.child, tree.lambda_val):
+            if child < n and lam >= max_lambda:
+                expected[child] = 0
+        np.testing.assert_array_equal(labels, expected)

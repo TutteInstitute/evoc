@@ -15,10 +15,9 @@ from evoc.boruvka import (
     merge_components,
     update_component_vectors,
     boruvka_tree_query,
-    boruvka_tree_query_reproducible,
     initialize_boruvka_from_knn,
     parallel_boruvka,
-    calculate_block_size,
+    boruvka_mst,
     component_aware_query_recursion,
 )
 from evoc.numba_kdtree import build_kdtree
@@ -38,21 +37,23 @@ class TestMergeComponents:
         candidate_distances = np.array([1.0, 1.0, 2.0, 2.0], dtype=np.float32)
         point_components = np.array([0, 1, 2, 3], dtype=np.int64)
 
-        result = merge_components(
+        edges, weights = merge_components(
             disjoint_set, candidate_neighbors, candidate_distances, point_components
         )
 
         # Should have edges connecting components
-        assert result.shape[0] >= 1
-        assert result.shape[1] == 3  # from, to, distance
+        assert edges.shape[0] >= 1
+        assert edges.shape[1] == 2  # from, to
+        assert edges.dtype == np.int32
+        assert weights.shape[0] == edges.shape[0]
 
         # Distances should be positive
-        assert np.all(result[:, 2] >= 0)
+        assert np.all(weights >= 0)
 
         # Edges should connect different components
-        for i in range(result.shape[0]):
-            from_comp = ds_find(disjoint_set, int(result[i, 0]))
-            to_comp = ds_find(disjoint_set, int(result[i, 1]))
+        for i in range(edges.shape[0]):
+            from_comp = ds_find(disjoint_set, int(edges[i, 0]))
+            to_comp = ds_find(disjoint_set, int(edges[i, 1]))
             # After merging, they should be in same component
             assert from_comp == to_comp
 
@@ -66,12 +67,13 @@ class TestMergeComponents:
         candidate_distances = np.array([1.0, 1.0], dtype=np.float32)
         point_components = np.array([0, 0], dtype=np.int64)  # Same component
 
-        result = merge_components(
+        edges, weights = merge_components(
             disjoint_set, candidate_neighbors, candidate_distances, point_components
         )
 
         # Should have no edges since all points are in same component
-        assert result.shape[0] == 0
+        assert edges.shape[0] == 0
+        assert weights.shape[0] == 0
 
     def test_merge_components_best_edge_selection(self):
         """Test that merge_components selects the best edge from each component."""
@@ -101,13 +103,35 @@ class TestMergeComponents:
         candidate_neighbors = np.array([2, 2, 0, 0, 0, 0], dtype=np.int32)
         candidate_distances = np.array([3.0, 1.0, 2.0, 4.0, 1.5, 2.5], dtype=np.float32)
 
-        result = merge_components(
+        edges, weights = merge_components(
             disjoint_set, candidate_neighbors, candidate_distances, point_components
         )
 
         # Should select best edges from each component
-        assert result.shape[0] >= 1
-        assert result.shape[0] <= 3  # At most 3 components to merge
+        assert edges.shape[0] >= 1
+        assert edges.shape[0] <= 3  # At most 3 components to merge
+        # Each component's lightest candidate wins: 1.0 (point 1), 2.0
+        # (point 2) and 1.5 (point 4), merged in order of component root.
+        assert sorted(weights.tolist())[0] == 1.0
+
+    def test_merge_components_ties_go_to_lowest_edge(self):
+        """Equal weights are broken on (min endpoint, max endpoint)."""
+        disjoint_set = ds_rank_create(4)
+        ds_union_by_rank(disjoint_set, 0, 1)
+        root = ds_find(disjoint_set, 0)
+        point_components = np.array(
+            [root, root, ds_find(disjoint_set, 2), ds_find(disjoint_set, 3)],
+            dtype=np.int64,
+        )
+        # Points 0 and 1 both reach the other components at weight 1.0;
+        # edge (0, 3) precedes (1, 2) because 0 < 1.
+        candidate_neighbors = np.array([3, 2, -1, -1], dtype=np.int32)
+        candidate_distances = np.array([1.0, 1.0, np.inf, np.inf], dtype=np.float32)
+        edges, weights = merge_components(
+            disjoint_set, candidate_neighbors, candidate_distances, point_components
+        )
+        assert edges.tolist() == [[0, 3]]
+        assert weights.tolist() == [1.0]
 
 
 class TestUpdateComponentVectors:
@@ -253,80 +277,6 @@ class TestBoruvkaTreeQuery:
             if indices[i] >= 0:
                 assert point_components[i] != point_components[indices[i]]
 
-    def test_boruvka_tree_query_reproducible(self, query_test_data):
-        """Test reproducible tree query gives consistent results."""
-        tree, node_components, point_components, core_distances = query_test_data
-
-        # Update node components
-        disjoint_set = ds_rank_create(30)
-        for i in range(30):
-            for j in range(i + 1, min(i + 10, 30)):
-                if i // 10 == j // 10:  # Same cluster
-                    ds_union_by_rank(disjoint_set, i, j)
-
-        update_component_vectors(tree, disjoint_set, node_components, point_components)
-
-        # Run multiple times with same block size
-        block_size = 8
-        results = []
-        for _ in range(3):
-            distances, indices = boruvka_tree_query_reproducible(
-                tree, node_components, point_components, core_distances, block_size
-            )
-            results.append((distances.copy(), indices.copy()))
-
-        # Results should be fairly similar (may have small variations due to ties)
-        for i in range(1, len(results)):
-            # Check that indices are valid and neighbors are in different components
-            distances_i, indices_i = results[i]
-            distances_0, indices_0 = results[0]
-
-            # All distances should be positive and finite
-            assert np.all(np.isfinite(distances_i))
-            assert np.all(distances_i > 0)
-
-            # All neighbors should be in different components
-            for j in range(30):
-                if indices_i[j] >= 0:
-                    assert point_components[j] != point_components[indices_i[j]]
-
-    def test_boruvka_query_different_block_sizes(self, query_test_data):
-        """Test that different block sizes give same results."""
-        tree, node_components, point_components, core_distances = query_test_data
-
-        # Update node components
-        disjoint_set = ds_rank_create(30)
-        for i in range(30):
-            for j in range(i + 1, min(i + 10, 30)):
-                if i // 10 == j // 10:  # Same cluster
-                    ds_union_by_rank(disjoint_set, i, j)
-
-        update_component_vectors(tree, disjoint_set, node_components, point_components)
-
-        # Test different block sizes
-        block_sizes = [4, 8, 16, 30]
-        results = []
-
-        for block_size in block_sizes:
-            distances, indices = boruvka_tree_query_reproducible(
-                tree, node_components, point_components, core_distances, block_size
-            )
-            results.append((distances.copy(), indices.copy()))
-
-        # All results should be valid (may have variations due to ties in nearest neighbors)
-        for i in range(1, len(results)):
-            distances_i, indices_i = results[i]
-
-            # All distances should be positive and finite
-            assert np.all(np.isfinite(distances_i))
-            assert np.all(distances_i > 0)
-
-            # All neighbors should be in different components
-            for j in range(30):
-                if indices_i[j] >= 0:
-                    assert point_components[j] != point_components[indices_i[j]]
-
-
 class TestInitializeBoruvkaFromKNN:
     """Test initialization of Boruvka from k-nearest neighbors."""
 
@@ -354,18 +304,18 @@ class TestInitializeBoruvkaFromKNN:
         core_distances = np.array([1.0, 1.0, 1.5], dtype=np.float32)
         disjoint_set = ds_rank_create(3)
 
-        result = initialize_boruvka_from_knn(
+        edges, weights = initialize_boruvka_from_knn(
             knn_indices, knn_distances, core_distances, disjoint_set
         )
 
         # Should have edges connecting components
-        assert result.shape[0] >= 1
-        assert result.shape[1] == 3
+        assert edges.shape[0] >= 1
+        assert edges.shape[1] == 2
 
         # Edge weights should match core distances
-        for i in range(result.shape[0]):
-            from_point = int(result[i, 0])
-            assert result[i, 2] == core_distances[from_point]
+        for i in range(edges.shape[0]):
+            from_point = int(edges[i, 0])
+            assert weights[i] == core_distances[from_point]
 
     def test_initialize_boruvka_core_distance_constraint(self):
         """Test that initialization respects core distance constraints."""
@@ -390,57 +340,17 @@ class TestInitializeBoruvkaFromKNN:
         core_distances = np.array([2.0, 1.0], dtype=np.float32)
         disjoint_set = ds_rank_create(2)
 
-        result = initialize_boruvka_from_knn(
+        edges, weights = initialize_boruvka_from_knn(
             knn_indices, knn_distances, core_distances, disjoint_set
         )
 
         # Should create edge from point 0 to point 1 (lower core distance)
-        assert result.shape[0] == 1
-        assert result[0, 0] == 0  # From point 0
-        assert result[0, 1] == 1  # To point 1
+        assert edges.shape[0] == 1
+        assert edges[0, 0] == 0  # From point 0
+        assert edges[0, 1] == 1  # To point 1
         assert (
-            result[0, 2] == 2.0
+            weights[0] == 2.0
         )  # Weight is max(core_distance[0], distance) = max(2.0, 1.0) = 2.0
-
-
-class TestCalculateBlockSize:
-    """Test block size calculation for adaptive processing."""
-
-    def test_calculate_block_size_basic(self):
-        """Test basic block size calculation."""
-        num_threads = 4
-
-        # Test different scenarios
-        scenarios = [
-            (10, 100, 10),  # 10 components, 100 points, 10 points/component
-            (1, 1000, 1000),  # 1 component, 1000 points, 1000 points/component
-            (100, 500, 5),  # 100 components, 500 points, 5 points/component
-            (0, 100, 100),  # 0 components (edge case)
-        ]
-
-        for n_components, n_points, expected_ppc in scenarios:
-            block_size = calculate_block_size(n_components, n_points, num_threads)
-
-            # Block size should be reasonable
-            assert block_size >= num_threads
-            assert block_size <= n_points // 4 + 1
-            assert isinstance(block_size, int)
-
-    def test_calculate_block_size_extremes(self):
-        """Test block size calculation for extreme cases."""
-        num_threads = 8
-
-        # Very large dataset
-        block_size = calculate_block_size(1000, 100000, num_threads)
-        assert block_size >= num_threads
-        assert block_size <= 100000 // 4 + 1
-
-        # Very small dataset
-        block_size = calculate_block_size(1, 10, num_threads)
-        assert block_size >= num_threads
-        # For small datasets, max() ensures block_size >= num_threads even when n_points//4+1 is smaller
-        expected_max = max(num_threads, 10 // 4 + 1)
-        assert block_size == expected_max
 
 
 class TestParallelBoruvka:
@@ -663,6 +573,115 @@ class TestEdgeCases:
         assert edges.shape[0] == 19  # n-1 edges
         assert np.all(edges[:, 2] > 0)
         assert np.all(np.isfinite(edges[:, 2]))
+
+
+def _brute_force_mst_weights(data, min_samples):
+    """Sorted MST weights of the mutual reachability graph, by Kruskal on the
+    dense graph (exact for small-integer data)."""
+    X = data.astype(np.float32)
+    diff = X[:, None, :] - X[None, :, :]
+    rd = (diff * diff).sum(axis=-1)
+    if min_samples > 1:
+        core = np.sort(rd, axis=1)[:, min_samples]
+    else:
+        core = np.zeros(X.shape[0], dtype=np.float32)
+    mr = np.maximum(rd, np.maximum(core[:, None], core[None, :]))
+    i, j = np.triu_indices(X.shape[0], k=1)
+    order = np.argsort(mr[i, j], kind="stable")
+    parent = np.arange(X.shape[0])
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    weights = []
+    for e in order:
+        a, b = find(i[e]), find(j[e])
+        if a != b:
+            parent[a] = b
+            weights.append(mr[i[e], j[e]])
+    return np.sqrt(np.array(weights, dtype=np.float32)), np.sqrt(core)
+
+
+class TestDeterministicMST:
+    """boruvka_mst: exact MST weights, a spanning tree, and the same edges for
+    any number of threads, on data with many tied distances."""
+
+    @pytest.fixture
+    def tied_data(self):
+        rng = np.random.default_rng(0)
+        # Small integer grid: many exact ties and duplicate points.
+        return rng.integers(0, 8, size=(400, 2)).astype(np.float32)
+
+    @pytest.mark.parametrize("min_samples", [1, 3, 5])
+    def test_weights_match_brute_force(self, tied_data, min_samples):
+        tree = build_kdtree(tied_data, leaf_size=8)
+        left, right, weights, core = boruvka_mst(tree, min_samples=min_samples)
+        expected_weights, expected_core = _brute_force_mst_weights(
+            tied_data, min_samples
+        )
+        assert left.dtype == np.int32 and right.dtype == np.int32
+        assert np.all(left < right)
+        np.testing.assert_array_equal(weights, expected_weights)
+        np.testing.assert_array_equal(core, expected_core)
+
+        # A spanning tree: n - 1 edges joining every point.
+        parent = np.arange(tied_data.shape[0])
+
+        def find(x):
+            while parent[x] != x:
+                x = parent[x]
+            return x
+
+        for a, b in zip(left, right):
+            ra, rb = find(a), find(b)
+            assert ra != rb
+            parent[ra] = rb
+        assert len({find(x) for x in range(tied_data.shape[0])}) == 1
+
+    def test_sorted_by_weight_then_endpoints(self, tied_data):
+        tree = build_kdtree(tied_data, leaf_size=8)
+        left, right, weights, _ = boruvka_mst(tree, min_samples=3)
+        keys = list(zip(weights.tolist(), left.tolist(), right.tolist()))
+        assert keys == sorted(keys)
+
+    @pytest.mark.parametrize("min_samples", [1, 5])
+    def test_same_tree_for_any_thread_count(self, min_samples):
+        rng = np.random.default_rng(1)
+        data = np.vstack(
+            [
+                rng.integers(0, 30, size=(3000, 3)),
+                rng.normal(0, 5, size=(3000, 3)).round(),
+            ]
+        ).astype(np.float32)
+        tree = build_kdtree(data)
+        previous = numba.get_num_threads()
+        results = []
+        try:
+            for threads in sorted({1, 2, min(4, previous), previous}):
+                numba.set_num_threads(threads)
+                for _ in range(2):
+                    results.append(boruvka_mst(tree, min_samples=min_samples))
+        finally:
+            numba.set_num_threads(previous)
+        for result in results[1:]:
+            for a, b in zip(results[0], result):
+                np.testing.assert_array_equal(a, b)
+
+    def test_parallel_boruvka_matches_boruvka_mst(self, tied_data):
+        tree = build_kdtree(tied_data, leaf_size=8)
+        edges = parallel_boruvka(tree, 1, 3, False)
+        left, right, weights, _ = boruvka_mst(tree, min_samples=3)
+        got = sorted(
+            zip(
+                edges[:, 2].tolist(),
+                np.minimum(edges[:, 0], edges[:, 1]).astype(int).tolist(),
+                np.maximum(edges[:, 0], edges[:, 1]).astype(int).tolist(),
+            )
+        )
+        assert got == list(zip(weights.tolist(), left.tolist(), right.tolist()))
 
 
 if __name__ == "__main__":
