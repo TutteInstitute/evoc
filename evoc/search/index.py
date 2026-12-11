@@ -24,7 +24,12 @@ from .quantized_search import (
     make_quantized_search_function,
     rotation_signs,
 )
-from .search_graph import build_search_graph, permute_graph, permute_rows
+from .search_graph import (
+    build_search_graph,
+    permute_graph,
+    permute_rows,
+    permute_rows_inplace,
+)
 
 INT32_MIN = np.iinfo(np.int32).min + 1
 INT32_MAX = np.iinfo(np.int32).max - 1
@@ -85,6 +90,15 @@ class SearchIndex:
         least ``PARALLEL_MIN_QUERIES`` queries in parallel (when numba has more
         than one thread) and smaller batches serially.
 
+    copy : bool, default=True
+        If False, and ``data`` needs no conversion (C-contiguous and writeable:
+        L2-normalised float32, int8 or uint8), its rows are reordered in place
+        into search-tree order (row ``i`` becomes training row ``order[i]``)
+        and the index keeps ``data`` itself rather than a reordered copy.
+        EVoC models do this with their stored training data. Either way, data
+        the index had to convert (normalise, say) is reordered in place
+        rather than copied.
+
     quantization : {"auto", None, "sq8", "sq4", "rsq8", "rsq4"}, default="auto"
         Search over per-feature scalar-quantized codes of the (normalised)
         data, 8 or 4 bits per feature, scored with integer dot products, and
@@ -132,6 +146,7 @@ class SearchIndex:
         random_state=None,
         parallel_batch_queries=None,
         quantization="auto",
+        copy=True,
     ):
         self.input_dtype = _input_kind(data.dtype)
         self.quantization = _check_quantization(
@@ -157,7 +172,13 @@ class SearchIndex:
         diversify_seed = np.int64(random_state.randint(0, INT32_MAX))
         quantizer_seed = int(random_state.randint(0, INT32_MAX))
 
+        input_data = data
         data, inv_norms = prepare_data(data)
+        # Whether the stored rows can be reordered in place, rather than copied
+        # (not the caller's array, unless copy=False)
+        reorder_in_place = data.flags.writeable and (
+            not copy or not np.may_share_memory(data, input_data)
+        )
 
         if nn_inds.shape[1] > 1 and np.all(
             nn_inds[:, 0] == np.arange(self.n_samples)
@@ -218,7 +239,10 @@ class SearchIndex:
         # Reorder everything according to the search tree leaf order
         order = np.ascontiguousarray(tree.indices, dtype=np.int32)
         indptr, indices = permute_graph(indptr, indices, order)
-        data = permute_rows(data, order)
+        if reorder_in_place:
+            data = permute_rows_inplace(data, order)
+        else:
+            data = permute_rows(data, order)
         if inv_norms.shape[0] > 0:
             inv_norms = np.ascontiguousarray(inv_norms[order])
         tree = resort_tree_indices(tree, np.argsort(order))

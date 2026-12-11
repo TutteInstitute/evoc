@@ -329,18 +329,35 @@ def prepare_data(data):
     is int8.
     """
     from ..int8_nndescent import int8_inverse_norms
+    from ..knn_graph import rows_are_unit_norm
 
     if data.dtype == np.uint8:
         return np.ascontiguousarray(data), np.zeros(0, dtype=np.float32)
     if data.dtype == np.int8:
         data = np.ascontiguousarray(data)
         return data, int8_inverse_norms(data)
+    if data.dtype in (np.float32, np.float64) and data.ndim == 2:
+        # Parallel read-only check: already normalised data (the usual case,
+        # and always the case for an index built from an EVoC model's
+        # prediction data) is used as is, without a serial pass over it
+        if rows_are_unit_norm(data):
+            return (
+                np.ascontiguousarray(data, dtype=np.float32),
+                np.zeros(0, dtype=np.float32),
+            )
+        normalise = True
+    else:
+        normalise = None
     norms = np.einsum("ij,ij->i", data, data)
     np.sqrt(norms, norms)
     norms[norms == 0.0] = 1.0
-    if np.allclose(norms, 1.0):
+    if normalise is None:
+        normalise = not np.allclose(norms, 1.0)
+    if not normalise:
         data = np.ascontiguousarray(data, dtype=np.float32)
     else:
+        # The same arithmetic as ever (float32 division by the einsum norms),
+        # so stored data, and search results, are unchanged
         data = np.array(data, dtype=np.float32, order="C", copy=True)
         data /= norms[:, np.newaxis]
     return data, np.zeros(0, dtype=np.float32)

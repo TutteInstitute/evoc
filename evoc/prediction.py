@@ -41,7 +41,9 @@ PredictionData = namedtuple(
     "PredictionData",
     [
         # training data as the search code uses it: float data L2 normalised
-        # float32, int8 and bit-packed uint8 data as given
+        # float32, int8 and bit-packed uint8 data as given. Its rows are in
+        # search-tree order once the model's search index is built (shared
+        # with the index rather than copied); see data_order
         "data",
         # np.float32, np.int8 or np.uint8
         "input_dtype",
@@ -59,9 +61,35 @@ PredictionData = namedtuple(
         "core_distances",
         # dict of the fit parameters predict and update need
         "params",
+        # None while ``data`` is in training-row order; otherwise row i of
+        # ``data`` is training row data_order[i] (int32[n_samples]). Everything
+        # else here is in training-row order. (Defaults to None, so pickles
+        # from before the field existed load.)
+        "data_order",
     ],
+    defaults=(None,),
 )
 PredictionData.__doc__ = """Everything ``predict`` and ``update`` need from a fit."""
+
+
+def training_data(pdata):
+    """``pdata.data`` in training-row order (a reordered copy if the rows are
+    stored in search-tree order)."""
+    if pdata.data_order is None:
+        return pdata.data
+    out = np.empty_like(pdata.data)
+    out[pdata.data_order] = pdata.data
+    return out
+
+
+def data_positions(pdata):
+    """Row of ``pdata.data`` holding each training row (None when the rows are
+    in training-row order)."""
+    if pdata.data_order is None:
+        return None
+    from .search.search_graph import inverse_permutation
+
+    return inverse_permutation(pdata.data_order)
 
 
 def as_cluster_ids(clusters):

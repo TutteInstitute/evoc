@@ -5,6 +5,7 @@ from sklearn.datasets import make_blobs
 from evoc.knn_graph import knn_graph
 from evoc.search import SearchIndex
 from evoc.search.kernels import prepare_data, query_distances
+from evoc.prediction import training_data
 from evoc.update import update_knn_graph
 
 K = 15
@@ -325,7 +326,8 @@ def test_expire_graph_and_state(window_case):
         assert len(np.unique(row)) == K
     pdata = model.prediction_data_
     data, inv = prepare_data(window)
-    np.testing.assert_allclose(pdata.data, data, atol=1e-6)
+    # The stored rows are in the search index's order; compare in sample order
+    np.testing.assert_allclose(training_data(pdata), data, atol=1e-6)
     assert pdata.embedding.shape[0] == n and pdata.hierarchy.n_samples == n
     for labels in model.cluster_layers_:
         assert labels.shape == (n,)

@@ -40,6 +40,7 @@ from .prediction import (
     apply_thresholds,
     as_cluster_ids,
     calibrate_vote_thresholds,
+    data_positions,
     embedding_core_distances,
     membership_weights,
     predict_from_positions,
@@ -51,6 +52,7 @@ from .prediction import (
     weighted_positions,
 )
 from .search.kernels import prepare_data
+from .search.search_graph import permute_rows_inplace
 
 
 @contextmanager
@@ -563,7 +565,9 @@ def evoc_clusters(
         result.append(duplicates)
     if prediction_data:
         prepared_data, inv_norms = prepare_data(data)
-        if prepared_data is data:
+        # The model owns its copy (its rows are reordered in place when the
+        # search index is built), never a view of the caller's array
+        if np.may_share_memory(prepared_data, data):
             prepared_data = prepared_data.copy()
         result.append(
             PredictionData(
@@ -1300,8 +1304,10 @@ class EVoC(BaseEstimator, ClusterMixin):
         if getattr(self, "_search_index", None) is None:
             from .search import prepare_search
 
-            pdata = self.prediction_data_
-            self._search_index = prepare_search(
+            pdata = self._prediction_data_in_sample_order()
+            # The index reorders the stored data in place into its search-tree
+            # order and keeps it, rather than a reordered copy
+            index = prepare_search(
                 pdata.data,
                 self.nn_inds_,
                 self.nn_dists_,
@@ -1309,8 +1315,24 @@ class EVoC(BaseEstimator, ClusterMixin):
                     0, np.iinfo(np.int32).max
                 ),
                 quantization=search_options(self.prediction_data)[0],
+                copy=False,
             )
+            if np.may_share_memory(index._data, pdata.data):
+                self.prediction_data_ = pdata._replace(
+                    data=index._data, data_order=index.order
+                )
+            self._search_index = index
         return self._search_index
+
+    def _prediction_data_in_sample_order(self):
+        """``prediction_data_``, first putting its data rows back in sample
+        order (in place) if they are in a search index's order."""
+        pdata = self.prediction_data_
+        if pdata.data_order is not None:
+            permute_rows_inplace(pdata.data, data_positions(pdata))
+            pdata = pdata._replace(data_order=None)
+            self.prediction_data_ = pdata
+        return pdata
 
     def __getstate__(self):
         state = super().__getstate__()
@@ -1444,10 +1466,14 @@ class EVoC(BaseEstimator, ClusterMixin):
             )
 
         index = self._get_search_index()
+        # Building the index can reorder the stored data rows
+        pdata = self.prediction_data_
+        positions = data_positions(pdata)
         candidate_width = search_options(self.prediction_data)[1]
         if has_expired:
             keep = resolve_expired(
-                X_expired, pdata.data, index, candidate_width=candidate_width
+                X_expired, pdata.data, index, candidate_width=candidate_width,
+                positions=positions,
             )
         else:
             keep = np.ones(n_current, dtype=bool)
@@ -1490,6 +1516,7 @@ class EVoC(BaseEstimator, ClusterMixin):
             rng,
             keep=keep,
             inv_norms=inv_norms if inv_norms.shape[0] else None,
+            positions=positions,
         )
         graph, sigmas, rhos = neighbor_graph_matrix(
             params["neighbor_scale"] * k,
@@ -1636,6 +1663,7 @@ class EVoC(BaseEstimator, ClusterMixin):
         self._select_labels()
         self.prediction_data_ = pdata._replace(
             data=data_all,
+            data_order=None,
             inv_norms=inv_norms,
             sigmas=sigmas,
             rhos=rhos,

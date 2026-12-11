@@ -111,6 +111,31 @@ def test_prediction_state_contents(fitted_pair):
     np.testing.assert_allclose(pdata.core_distances[sample], expected, rtol=1e-4)
 
 
+def test_index_shares_the_stored_data(dtype):
+    from evoc.prediction import training_data
+
+    X, _ = _blob_data(dtype)
+    X_before = X.copy()
+    model = EVoC(random_state=7, prediction_data=True).fit(X)
+    before = np.array(model.prediction_data_.data, copy=True)
+    assert model.prediction_data_.data_order is None
+    assert not np.may_share_memory(model.prediction_data_.data, X)
+    model.prepare_prediction()
+    pdata = model.prediction_data_
+    index = model._search_index
+    # One copy of the training data, in the index's order
+    assert index._data is pdata.data
+    np.testing.assert_array_equal(pdata.data_order, index.order)
+    np.testing.assert_array_equal(training_data(pdata), before)
+    np.testing.assert_array_equal(X, X_before)
+    # Rebuilding the index first restores sample order (and gives the same index)
+    del model._search_index
+    rebuilt = model._get_search_index()
+    np.testing.assert_array_equal(rebuilt.order, index.order)
+    np.testing.assert_array_equal(training_data(model.prediction_data_), before)
+    np.testing.assert_array_equal(X, X_before)
+
+
 def test_pickle_round_trip(fitted_pair):
     _, _, model = fitted_pair
     model.prepare_prediction()

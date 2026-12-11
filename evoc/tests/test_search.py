@@ -529,3 +529,39 @@ def test_rotation_lowers_sq4_error_on_skewed_features(wide_blobs):
     assert index._codes.codes.shape[1] == 128
     inds, _ = index.query(skewed[:50], 10)
     assert np.mean(inds[:, 0] == np.arange(50)) > 0.95
+
+
+# ------------------------------------------------------- stored data, in place
+def test_permute_rows_inplace():
+    from evoc.search.search_graph import inverse_permutation, permute_rows_inplace
+
+    rng = np.random.default_rng(0)
+    for n in (1, 2, 7, 500):
+        data = rng.normal(size=(n, 5)).astype(np.float32)
+        order = rng.permutation(n).astype(np.int32)
+        expected = data[order]
+        original = data.copy()
+        permute_rows_inplace(data, order)
+        np.testing.assert_array_equal(data, expected)
+        permute_rows_inplace(data, inverse_permutation(order))
+        np.testing.assert_array_equal(data, original)
+
+
+@pytest.mark.parametrize("dtype", ["float", "uint8", "int8"])
+def test_index_copy_false_reorders_data_in_place(dtype):
+    X = _as_dtype(_blobs(), dtype)[:N_TRAIN]
+    data, _ = prepare_data(X)
+    data = data.copy()
+    original = data.copy()
+    nn_inds, nn_dists = knn_graph(data, n_neighbors=K, random_state=42)
+    copied = SearchIndex(data, nn_inds, nn_dists, random_state=1)
+    # The default leaves the caller's array alone
+    np.testing.assert_array_equal(data, original)
+    shared = SearchIndex(data, nn_inds, nn_dists, random_state=1, copy=False)
+    assert shared._data is data
+    np.testing.assert_array_equal(shared.order, copied.order)
+    np.testing.assert_array_equal(data, original[shared.order])
+    np.testing.assert_array_equal(copied._data, shared._data)
+    queries = _as_dtype(_blobs(), dtype)[N_TRAIN:]
+    for a, b in zip(copied.query(queries, 10), shared.query(queries, 10)):
+        np.testing.assert_array_equal(a, b)
