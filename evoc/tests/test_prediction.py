@@ -343,6 +343,19 @@ def test_embedding_self_prediction(kwargs):
         model._get_tree_arrays(),
         exclude=np.arange(X.shape[0]),
     )
+    # The model's cached float64 core distances give the same answer
+    cached = model._get_core_distances()
+    assert cached.dtype == np.float64 and model._get_core_distances() is cached
+    again = predict_from_positions(
+        pdata.embedding,
+        pdata,
+        model._get_embedding_tree(),
+        model._get_tree_arrays(),
+        exclude=np.arange(X.shape[0]),
+        core_distances=cached,
+    )
+    for a, b in zip(labels + strengths, again[0] + again[1]):
+        np.testing.assert_array_equal(a, b)
     for layer, train_labels in enumerate(model.cluster_layers_):
         assert np.mean(labels[layer] == train_labels) >= 0.98
         clustered = train_labels >= 0

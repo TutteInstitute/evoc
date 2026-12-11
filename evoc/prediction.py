@@ -388,19 +388,24 @@ def weighted_positions(indices, weights, embedding):
     n, k = indices.shape
     dim = embedding.shape[1]
     result = np.full((n, dim), np.nan, dtype=np.float32)
-    for i in numba.prange(n):
-        total = 0.0
-        acc = np.zeros(dim, dtype=np.float64)
-        for j in range(k):
-            idx = indices[i, j]
-            if idx < 0 or weights[i, j] <= 0.0:
-                continue
-            total += weights[i, j]
-            for d in range(dim):
-                acc[d] += weights[i, j] * embedding[idx, d]
-        if total > 0.0:
-            for d in range(dim):
-                result[i, d] = acc[d] / total
+    # One accumulator per chunk of rows, not one allocation per row
+    n_chunks = min(n, 8 * numba.get_num_threads())
+    chunk = (n + n_chunks - 1) // max(n_chunks, 1)
+    for c in numba.prange(n_chunks):
+        acc = np.empty(dim, dtype=np.float64)
+        for i in range(c * chunk, min(n, (c + 1) * chunk)):
+            total = 0.0
+            acc[:] = 0.0
+            for j in range(k):
+                idx = indices[i, j]
+                if idx < 0 or weights[i, j] <= 0.0:
+                    continue
+                total += weights[i, j]
+                for d in range(dim):
+                    acc[d] += weights[i, j] * embedding[idx, d]
+            if total > 0.0:
+                for d in range(dim):
+                    result[i, d] = acc[d] / total
     return result
 
 
@@ -616,11 +621,16 @@ def embedding_layer_labels(attached_by_tree, hierarchy, arrays_by_tree):
     return labels, strengths
 
 
-def predict_from_positions(positions, pdata, embedding_tree, arrays_by_tree, exclude=None):
+def predict_from_positions(
+    positions, pdata, embedding_tree, arrays_by_tree, exclude=None,
+    core_distances=None,
+):
     """Cluster labels for points at ``positions`` in the node embedding.
 
     ``exclude``, if given, is a training index per row to leave out of the
     neighbours (for predicting training points from their own positions).
+    ``core_distances``, if given, is ``pdata.core_distances`` as float64 (a
+    model keeps it with its tree arrays rather than converting it per call).
     """
     hierarchy = pdata.hierarchy
     min_samples = max(int(hierarchy.min_samples), 1)
@@ -648,11 +658,13 @@ def predict_from_positions(positions, pdata, embedding_tree, arrays_by_tree, exc
         )
     else:
         core_query = np.zeros(n, dtype=np.float64)
+    if core_distances is None:
+        core_distances = pdata.core_distances.astype(np.float64)
     nearest, lambdas = nearest_mutual_reachability(
         indices,
         distances.astype(np.float64),
         core_query,
-        pdata.core_distances.astype(np.float64),
+        core_distances,
     )
     attached_by_tree = [
         place_in_tree(

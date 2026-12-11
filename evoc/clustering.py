@@ -976,6 +976,7 @@ class EVoC(BaseEstimator, ClusterMixin):
         self._get_vote_thresholds()
         self._get_embedding_tree()
         self._get_tree_arrays()
+        self._get_core_distances()
         return self
 
     def _get_embedding_tree(self):
@@ -997,6 +998,15 @@ class EVoC(BaseEstimator, ClusterMixin):
                 for tree in hierarchy.condensed_trees
             ]
         return cache["tree_arrays"]
+
+    def _get_core_distances(self):
+        """The training core distances as float64, kept with the tree arrays."""
+        cache = self._cache()
+        if "core_distances" not in cache:
+            cache["core_distances"] = np.asarray(
+                self.prediction_data_.core_distances, dtype=np.float64
+            )
+        return cache["core_distances"]
 
     def _cache(self):
         if getattr(self, "_prediction_cache", None) is None:
@@ -1297,6 +1307,7 @@ class EVoC(BaseEstimator, ClusterMixin):
                 self.prediction_data_,
                 self._get_embedding_tree(),
                 self._get_tree_arrays(),
+                core_distances=self._get_core_distances(),
             )
         return labels, strengths
 
@@ -1639,6 +1650,7 @@ class EVoC(BaseEstimator, ClusterMixin):
                 pdata,
                 self._get_embedding_tree(),
                 self._get_tree_arrays(),
+                core_distances=self._get_core_distances(),
             )
             layers = [
                 np.concatenate([old, new.astype(old.dtype)])
