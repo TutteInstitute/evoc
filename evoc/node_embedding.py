@@ -583,15 +583,24 @@ FIRING_RATE_BITS = 31
 FIRING_RATE_ONE = np.uint64(1 << FIRING_RATE_BITS)
 
 
+@numba.njit(parallel=True, cache=True)
+def _fill_firing_rates(epochs_per_sample, max_epochs_per_sample, firing_rates):
+    for k in numba.prange(epochs_per_sample.shape[0]):
+        if epochs_per_sample[k] > max_epochs_per_sample:
+            firing_rates[k] = 0
+        else:
+            rate = min(1.0, 1.0 / np.float64(epochs_per_sample[k]))
+            firing_rates[k] = np.uint32(np.ceil(rate * 2147483648.0))
+
+
 def firing_rates_from_epochs(epochs_per_sample, n_epochs):
     """Fixed-point firing rates (see FIRING_RATE_ONE) of edges with the given
     ``epochs_per_sample``; 0 for the edges the stateful schedule never samples
     within ``n_epochs`` epochs (epochs_per_sample > n_epochs - 1)."""
-    epochs_per_sample = np.asarray(epochs_per_sample)
-    rates = np.minimum(1.0, 1.0 / epochs_per_sample.astype(np.float64))
-    result = np.ceil(rates * float(FIRING_RATE_ONE)).astype(np.uint32)
-    result[epochs_per_sample > n_epochs - 1] = 0
-    return result
+    epochs_per_sample = np.ascontiguousarray(epochs_per_sample)
+    firing_rates = np.empty(epochs_per_sample.shape[0], dtype=np.uint32)
+    _fill_firing_rates(epochs_per_sample, np.float64(n_epochs - 1), firing_rates)
+    return firing_rates
 
 
 @numba.njit(inline="always")
@@ -1588,6 +1597,7 @@ def node_embedding(
         # samples per firing on average
         firing_rates = firing_rates_from_epochs(epochs_per_sample, n_epochs)
         negatives_per_firing = float(negative_sample_rate) / 1.5
+        del epochs_per_sample
     else:
         epochs_per_negative_sample = epochs_per_sample / negative_sample_rate
         if optimizer != "legacy_hogwild":
@@ -1703,8 +1713,8 @@ def node_embedding(
     return _optimize_layout(
         graph,
         embedding,
-        indptr.astype(np.int64),
-        indices.astype(np.int32),
+        indptr.astype(np.int64, copy=False),
+        indices.astype(np.int32, copy=False),
         edge_schedule,
         rng_val,
         gamma_schedule,
