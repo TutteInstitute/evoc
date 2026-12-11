@@ -122,7 +122,8 @@ def _sampled_mean_if_finite(data, rows, n_chunks):
 
 @numba.njit(parallel=True, cache=True)
 def _centered_product(data, rows, mean, right):
-    """``(data[rows] - mean) @ right`` in float64."""
+    """``(data[rows] - mean) @ right`` in float64, with non-finite entries
+    of ``data`` replaced by their column's mean (UMAP 4d80b8c)."""
     n_rows = rows.shape[0]
     n_features, width = right.shape
     shift = np.zeros(width, dtype=np.float64)
@@ -135,6 +136,8 @@ def _centered_product(data, rows, mean, right):
         acc = np.zeros(width, dtype=np.float64)
         for j in range(n_features):
             value = np.float64(data[row, j])
+            if not np.isfinite(value):
+                value = mean[j]
             for t in range(width):
                 acc[t] += value * right[j, t]
         for t in range(width):
@@ -144,7 +147,8 @@ def _centered_product(data, rows, mean, right):
 
 @numba.njit(parallel=True, cache=True)
 def _centered_transpose_product(data, rows, mean, left, n_chunks):
-    """``(data[rows] - mean).T @ left`` in float64."""
+    """``(data[rows] - mean).T @ left`` in float64, with non-finite entries
+    of ``data`` replaced by their column's mean."""
     n_rows = rows.shape[0]
     n_features = data.shape[1]
     width = left.shape[1]
@@ -158,6 +162,8 @@ def _centered_transpose_product(data, rows, mean, left, n_chunks):
                 left_sums[chunk, t] += left[r, t]
             for j in range(n_features):
                 value = np.float64(data[row, j])
+                if not np.isfinite(value):
+                    value = mean[j]
                 for t in range(width):
                     partial[chunk, j, t] += value * left[r, t]
     result = np.zeros((n_features, width), dtype=np.float64)
