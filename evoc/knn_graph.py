@@ -424,8 +424,8 @@ def knn_graph(
         ``evoc.integer_dot``), keeping 1.25 times as many neighbours, then
         re-score every neighbour exactly and finish with float NN-Descent (see
         ``evoc.progressive_build``). The graph has exact distances. "auto"
-        does so from 512 features up, where it measured faster with higher
-        recall; it uses some more memory (about two bytes per feature per
+        does so from 384 features up, where it measured faster with, on most
+        data, higher recall; it uses some more memory (about two bytes per feature per
         sample for the codes, plus wider heaps). It has no effect on int8 or
         uint8 data. False gives the plain float build.
 

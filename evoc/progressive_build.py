@@ -59,18 +59,18 @@ from .integer_dot import (
 from .quantization import dot_distance_to_internal, encode_sq8_build
 
 # Below this many features the faster SQ8 distances do not pay for the wider
-# approximate heaps (upstream measured 256 features 11-15% slower). A sweep
-# at 12 threads, k = 15 / 30 (Track K) did not justify going lower:
+# approximate heaps. Track K sweep at 12 threads, k = 15 / 30:
 # - 128 features: 9-18% slower than the plain build;
 # - 256: 2-8% faster, but PCA'd single-cell data (TMS droplet) lost 0.020
 #   recall@30;
 # - 384: 4-16% faster, recall +0.002 to +0.027 on DBpedia (MiniLM) and PCA'd
-#   CIFAR CLIP, but TMS droplet lost 0.006 / 0.012 recall@15 / @30, and on
-#   DBpedia the clusters agreed less with the labels despite the higher
-#   recall (AMI -0.017 / -0.019 on its 219 / 70 classes, every seed).
+#   CIFAR CLIP; TMS droplet loses 0.006 / 0.012 recall@15 / @30 (it already
+#   loses 0.008 @30 at 512 features). On DBpedia the clusters agreed somewhat
+#   less with the labels despite the higher recall (AMI -0.017 / -0.019 on
+#   its 219 / 70 classes, every seed).
 # A wider approximate heap (1.5k) recovers TMS recall but is then slower than
-# the plain build at 384 features.
-MIN_DIMENSION = 512
+# the plain build at 384 features, so APPROX_WIDTH stays 1.25.
+MIN_DIMENSION = 384
 APPROX_WIDTH = 1.25
 INF = np.float32(np.inf)
 
