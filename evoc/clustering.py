@@ -639,6 +639,7 @@ def evoc_clusters(
             random_state=random_state,
             data=data,
             n_label_prop_iter=n_label_prop_iter,
+            symmetric_graph=symmetrize_graph,
         )
     elif node_embedding_init == "recursive":
         init_embedding = recursive_init(
