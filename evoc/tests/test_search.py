@@ -390,7 +390,7 @@ def test_quantized_is_deterministic(quantized):
 def test_quantized_pickle_round_trip(quantized):
     _, _, _, test, _, _, index = quantized
     state = index.__getstate__()
-    assert "_codes" not in state and "_quantizer" in state
+    assert "_codes" in state and "_quantizer" in state
     restored = pickle.loads(pickle.dumps(index))
     np.testing.assert_array_equal(restored._codes.codes, index._codes.codes)
     np.testing.assert_array_equal(restored._codes.means, index._codes.means)
@@ -564,4 +564,37 @@ def test_index_copy_false_reorders_data_in_place(dtype):
     np.testing.assert_array_equal(copied._data, shared._data)
     queries = _as_dtype(_blobs(), dtype)[N_TRAIN:]
     for a, b in zip(copied.query(queries, 10), shared.query(queries, 10)):
+        np.testing.assert_array_equal(a, b)
+
+
+def test_index_pickle_keeps_codes(monkeypatch):
+    import evoc.search.index as search_index
+
+    X = _as_dtype(_blobs(), "float")
+    train, test = X[:N_TRAIN], X[N_TRAIN:]
+    nn_inds, nn_dists = knn_graph(train, n_neighbors=K, random_state=42)
+    index = SearchIndex(train, nn_inds, nn_dists, random_state=3, quantization="sq8")
+    expected = index.query(test, 10)
+    state = index.__getstate__()
+    assert "_codes" in state
+    blob = pickle.dumps(index)
+
+    def fail(*args, **kwargs):
+        raise AssertionError("codes were re-encoded")
+
+    monkeypatch.setattr(search_index, "encode_search_codes", fail)
+    restored = pickle.loads(blob)
+    from evoc.integer_dot import CODE_ALIGNMENT
+
+    assert restored._codes.codes.ctypes.data % CODE_ALIGNMENT == 0
+    np.testing.assert_array_equal(restored._codes.codes, index._codes.codes)
+    for a, b in zip(restored.query(test, 10), expected):
+        np.testing.assert_array_equal(a, b)
+    monkeypatch.undo()
+    # An index pickled before the codes were kept encodes them on loading
+    del state["_codes"]
+    old = SearchIndex.__new__(SearchIndex)
+    old.__setstate__(state)
+    np.testing.assert_array_equal(old._codes.codes, index._codes.codes)
+    for a, b in zip(old.query(test, 10), expected):
         np.testing.assert_array_equal(a, b)

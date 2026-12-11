@@ -962,8 +962,8 @@ class EVoC(BaseEstimator, ClusterMixin):
 
         These (a nearest neighbor search index, a search tree over the node
         embedding, and noise thresholds for ``method="vote"``) are otherwise built
-        the first time they are needed. They are not saved when the model is
-        pickled, and are rebuilt when next needed.
+        the first time they are needed. The search index is saved when the model
+        is pickled; the others are rebuilt when next needed.
 
         Returns
         -------
@@ -1336,8 +1336,15 @@ class EVoC(BaseEstimator, ClusterMixin):
 
     def __getstate__(self):
         state = super().__getstate__()
+        # The search index is kept: it shares the stored training data (which
+        # pickle writes once), and rebuilding it (a search tree and graph
+        # diversification) would make the first predict after loading slow.
+        # The other caches are cheap to rebuild.
         for name in self._PREDICTION_CACHES:
-            state.pop(name, None)
+            if name != "_search_index":
+                state.pop(name, None)
+        if state.get("_search_index", None) is None:
+            state.pop("_search_index", None)
         return state
 
     # ---------------------------------------------------------------- update

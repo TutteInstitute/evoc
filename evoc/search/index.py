@@ -5,6 +5,7 @@ from sklearn.utils import check_random_state
 
 from ..int8_nndescent import int8_inverse_norms
 from ._pynnd_utils import FlatTree, resort_tree_indices
+from ..integer_dot import aligned_padded_codes
 from .cached_search import (
     make_cached_search_function,
     make_search_struct,
@@ -269,12 +270,19 @@ class SearchIndex:
         # the CSR form is what is pickled (alignment does not survive pickling)
         self._adjacency = padded_adjacency(self._indptr, self._indices)
         quantization = getattr(self, "quantization", None)
-        self._codes = None
-        if quantization is not None:
-            self._codes = encode_search_codes(
+        codes = getattr(self, "_codes", None)
+        if quantization is None:
+            codes = None
+        elif codes is None:
+            # A new index, or a pickle from before the codes were kept
+            codes = encode_search_codes(
                 self._data, self._inv_norms, QUANTIZATION_BITS[quantization],
                 self._quantizer,
             )
+        else:
+            # Unpickled codes: the integer dot kernels need aligned rows
+            codes = codes._replace(codes=aligned_padded_codes(codes.codes))
+        self._codes = codes
         # Prefetch settings: None picks the defaults (attributes so that
         # benchmarks can override them; older pickles do not have them)
         self._struct = make_search_struct(
@@ -453,7 +461,10 @@ class SearchIndex:
 
     def __getstate__(self):
         state = self.__dict__.copy()
-        for key in ("_struct", "_searches", "_visited", "_adjacency", "_codes"):
+        # The search reads an aligned, fixed-width copy of the graph, rebuilt on
+        # loading from the CSR form. The codes are kept (and re-aligned on
+        # loading), so loading encodes nothing.
+        for key in ("_struct", "_searches", "_visited", "_adjacency"):
             state.pop(key, None)
         return state
 

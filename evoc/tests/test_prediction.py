@@ -136,12 +136,31 @@ def test_index_shares_the_stored_data(dtype):
     np.testing.assert_array_equal(X, X_before)
 
 
-def test_pickle_round_trip(fitted_pair):
-    _, _, model = fitted_pair
+def test_pickle_round_trip(fitted_pair, monkeypatch):
+    import evoc.search.index as search_index
+
+    X, _, model = fitted_pair
     model.prepare_prediction()
     assert model._search_index is not None
-    restored = pickle.loads(pickle.dumps(model))
-    assert not hasattr(restored, "_search_index")
+    expected = model.predict(X[:200])
+    blob = pickle.dumps(model)
+
+    # The index survives: loading and predicting neither rebuild it nor
+    # re-encode its codes
+    def fail(*args, **kwargs):
+        raise AssertionError("the search index was rebuilt")
+
+    monkeypatch.setattr(search_index, "make_hub_search_tree", fail)
+    monkeypatch.setattr(search_index, "diversify", fail)
+    monkeypatch.setattr(search_index, "encode_search_codes", fail)
+    restored = pickle.loads(blob)
+    index = restored._search_index
+    # One copy of the training data, shared by the model and its index
+    assert index._data is restored.prediction_data_.data
+    np.testing.assert_array_equal(index.order, model._search_index.order)
+    np.testing.assert_array_equal(restored.predict(X[:200]), expected)
+    assert restored._search_index is index
+    monkeypatch.undo()
     np.testing.assert_array_equal(
         restored.prediction_data_.embedding, model.prediction_data_.embedding
     )
@@ -151,6 +170,25 @@ def test_pickle_round_trip(fitted_pair):
     ):
         np.testing.assert_array_equal(a, b)
     restored.prepare_prediction()
+
+
+def test_load_pickle_without_index(fitted_pair):
+    """Pickles from before the index (and PredictionData.data_order) were
+    kept still load, and build the index when first needed."""
+    from evoc.prediction import PredictionData, training_data
+
+    X, _, model = fitted_pair
+    expected = model.predict(X[:200])
+    old = pickle.loads(pickle.dumps(model))
+    del old._search_index
+    # An older PredictionData had no data_order, and data in sample order
+    fields = tuple(old.prediction_data_._replace(data=training_data(old.prediction_data_)))
+    old.prediction_data_ = PredictionData(*fields[:-1])
+    assert old.prediction_data_.data_order is None
+    restored = pickle.loads(pickle.dumps(old))
+    assert not hasattr(restored, "_search_index")
+    np.testing.assert_array_equal(restored.predict(X[:200]), expected)
+    assert restored._search_index._data is restored.prediction_data_.data
 
 
 # ---------------------------------------------------------------- predict: vote
