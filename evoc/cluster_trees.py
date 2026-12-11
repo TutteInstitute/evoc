@@ -48,16 +48,29 @@ def linkage_merge_join(linkage_merge, left, right):
 
 @numba.njit(cache=True)
 def mst_to_linkage_tree(sorted_mst):
-    result = np.empty((sorted_mst.shape[0], sorted_mst.shape[1] + 1))
+    """Single-linkage tree from a float ``(n - 1, 3)`` array of sorted MST
+    edges (source, target, weight). See :func:`linkage_tree_from_edges`."""
+    return linkage_tree_from_edges(
+        sorted_mst[:, 0].astype(np.intp),
+        sorted_mst[:, 1].astype(np.intp),
+        sorted_mst[:, 2],
+    )
 
-    n_samples = sorted_mst.shape[0] + 1
+
+@numba.njit(cache=True)
+def linkage_tree_from_edges(sources, targets, weights):
+    """Single-linkage tree (scipy linkage format, float64) from MST edges
+    sorted by weight, with integer endpoints."""
+    result = np.empty((sources.shape[0], 4))
+
+    n_samples = sources.shape[0] + 1
     linkage_merge = create_linkage_merge_data(n_samples)
 
-    for index in range(sorted_mst.shape[0]):
+    for index in range(sources.shape[0]):
 
-        left = np.intp(sorted_mst[index, 0])
-        right = np.intp(sorted_mst[index, 1])
-        delta = sorted_mst[index, 2]
+        left = np.intp(sources[index])
+        right = np.intp(targets[index])
+        delta = weights[index]
 
         left_component = linkage_merge_find(linkage_merge, left)
         right_component = linkage_merge_find(linkage_merge, right)
