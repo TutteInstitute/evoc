@@ -6,6 +6,7 @@ import pytest
 from evoc.node_embedding import (
     FIRING_RATE_ONE,
     edge_fired_count,
+    edge_fires,
     edge_firing,
     firing_rates_from_epochs,
     make_epochs_per_sample,
@@ -132,27 +133,42 @@ def random_graph(rng, n, k, dim):
     return embedding, indptr, indices, firing_rates
 
 
+def splitmix64(x):
+    z = (x + 0x9E3779B97F4A7C15) & _MASK64
+    z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & _MASK64
+    z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & _MASK64
+    return z ^ (z >> 31)
+
+
 def reference_negative_rows(source, n_vertices, indptr, indices, rates, epoch, c,
-                            rng_state, order, ranks, selection_range, exclude):
-    """Negative rows of a source, in order, as plain Python."""
+                            hash_key, order, ranks, selection_range, exclude):
+    """Negative rows of a source, in order, as plain Python: the sum of its
+    firing edges' counts drawn from one Weyl sequence over its window."""
     if selection_range < n_vertices:
         start = get_range_limits(ranks[source], selection_range, n_vertices)
     else:
         start = 0
     neighbours = set(int(t) for t in indices[indptr[source]:indptr[source + 1]])
-    rows = []
+    drawn = lambda k: max(int(np.floor(k * c)) - 1, 0)
+    total = 0
     for e in range(indptr[source], indptr[source + 1]):
         rate = int(rates[e])
         if epoch < 1 or (epoch * rate) >> 31 == ((epoch - 1) * rate) >> 31:
             continue
         fired = (epoch * rate) >> 31
-        drawn = lambda k: max(int(np.floor(k * c)) - 1, 0)
-        for p in range(drawn(fired) - drawn(fired - 1)):
-            selection = ((e * (epoch + p + 1) * rng_state) & _MASK64) % selection_range
-            node = int(order[start + selection])
-            if exclude and (node == source or node in neighbours):
-                continue
-            rows.append(node)
+        total += drawn(fired) - drawn(fired - 1)
+    x = splitmix64(
+        hash_key
+        ^ ((source * 0x9E3779B97F4A7C15) & _MASK64)
+        ^ ((epoch * 0xD1B54A32D192ED03) & _MASK64)
+    )
+    rows = []
+    for _ in range(total):
+        x = (x + 0x9E3779B9) & 0xFFFFFFFF
+        node = int(order[start + ((x * selection_range) >> 32)])
+        if exclude and (node == source or node in neighbours):
+            continue
+        rows.append(node)
     return rows
 
 
@@ -212,7 +228,7 @@ def test_source_samples_and_forces_match_reference(dim, mode):
     else:
         tables = (None, None)
     dummy = np.zeros(1, dtype=np.float64)
-    rng_state = 1234567
+    hash_key = splitmix64(1234567)
     fired_edges = np.empty(64, np.intp)
     positive_rows = np.empty(64, np.intp)
     negative_rows = np.empty(64 * (int(c) + 1), np.intp)
@@ -221,12 +237,12 @@ def test_source_samples_and_forces_match_reference(dim, mode):
         updates = np.zeros((n, dim), dtype=np.float32)
         for source in range(0, n, 5):
             n_pos, n_neg = resolve_source_samples(
-                source, embedding, indptr, indices, rates, c, epoch, rng_state,
+                source, embedding, indptr, indices, rates, c, epoch, np.uint64(hash_key),
                 order, ranks, selection_range, exclude, indptr, indices,
                 fired_edges, positive_rows, negative_rows,
             )
             expected_negatives = reference_negative_rows(
-                source, n, indptr, indices, rates, epoch, c, rng_state, order, ranks,
+                source, n, indptr, indices, rates, epoch, c, hash_key, order, ranks,
                 selection_range, exclude,
             )
             assert list(negative_rows[:n_neg]) == expected_negatives
@@ -248,3 +264,37 @@ def test_source_samples_and_forces_match_reference(dim, mode):
         if epoch == 0:
             assert not np.any(updates)
     assert n_checked > 1000
+
+
+def test_fixed_point_firing_test_is_floor_comparison():
+    rng = np.random.RandomState(3)
+    rates = np.concatenate(
+        [rng.randint(1, 1 << 31, 2000), [1, (1 << 31) - 1, 1 << 31, 1 << 30]]
+    ).astype(np.uint32)
+    for n in [1, 2, 3, 17, 199, 1000, 123456]:
+        for rate in rates:
+            stepped = (n * int(rate)) >> 31 > ((n - 1) * int(rate)) >> 31
+            assert edge_fires(rate, n) == stepped
+
+
+def test_weyl_negatives_cover_the_window_evenly():
+    # A source's negatives are quantiles x / 2^32 of a golden-ratio sequence:
+    # any 25 consecutive ones leave no gap wider than about a fifth of the
+    # window, and the starts of a source over the epochs are well mixed
+    span = 100_000
+    for seed in (0, 12345, 2**31 + 7):
+        x, rows = seed & 0xFFFFFFFF, []
+        for _ in range(25):
+            x = (x + 0x9E3779B9) & 0xFFFFFFFF
+            rows.append((x * span) >> 32)
+        gaps = np.diff(np.sort(np.concatenate([[0], rows, [span]])))
+        assert gaps.max() < 0.2 * span
+    key = splitmix64(99)
+    starts = [
+        splitmix64(
+            key ^ ((7 * 0x9E3779B97F4A7C15) & _MASK64) ^ ((e * 0xD1B54A32D192ED03) & _MASK64)
+        ) & 0xFFFFFFFF
+        for e in range(1, 2001)
+    ]
+    counts = np.histogram(np.array(starts) / 2.0**32, bins=10, range=(0, 1))[0]
+    assert counts.min() > 150

@@ -581,18 +581,27 @@ def edge_fired_count(firing_rate, n):
     )
 
 
+FIRING_RATE_MASK = np.uint64((1 << FIRING_RATE_BITS) - 1)
+
+
+@numba.njit(inline="always")
+def edge_fires(firing_rate, n):
+    """Whether an edge fires in epoch ``n`` >= 1: floor(n r) steps up, i.e.
+    the fractional part of n r is below r, which in fixed point is
+    (n firing_rate mod 2^31) < firing_rate. One integer multiply. This
+    matches the stateful schedule (fire when epoch_of_next_sample <= n, next
+    sample k * epochs_per_sample) up to rounding at exact boundaries."""
+    return (
+        (np.uint64(n) * np.uint64(firing_rate)) & FIRING_RATE_MASK
+    ) < np.uint64(firing_rate)
+
+
 @numba.njit(inline="always")
 def edge_firing(firing_rate, n):
-    """The firing count k = floor(n r) if the edge fires in epoch ``n``, i.e.
-    floor(n r) > floor((n - 1) r), else 0. This matches the stateful schedule
-    (fire when epoch_of_next_sample <= n, next sample k * epochs_per_sample)
-    up to rounding at exact boundaries."""
-    if n < 1:
+    """The firing count k = floor(n r) if the edge fires in epoch ``n``, else 0."""
+    if n < 1 or not edge_fires(firing_rate, n):
         return np.int64(0)
-    count = edge_fired_count(firing_rate, n)
-    if count > edge_fired_count(firing_rate, n - 1):
-        return count
-    return np.int64(0)
+    return edge_fired_count(firing_rate, n)
 
 
 @numba.njit(inline="always")
@@ -656,16 +665,44 @@ def prefetch_row(typingctx, data, row):
     return types.void(data, row), codegen
 
 
+@numba.njit(inline="always")
+def splitmix64(x):
+    """SplitMix64's output function: a well-mixed 64-bit hash of ``x``."""
+    z = x + np.uint64(0x9E3779B97F4A7C15)
+    z = (z ^ (z >> np.uint64(30))) * np.uint64(0xBF58476D1CE4E5B9)
+    z = (z ^ (z >> np.uint64(27))) * np.uint64(0x94D049BB133111EB)
+    return z ^ (z >> np.uint64(31))
+
+
+# Weyl step for negative-sample rows: 2^32 / golden ratio. Successive
+# multiples are as evenly spread over [0, 2^32) as any sequence can be, so a
+# source's negatives cover its window evenly without a random draw each.
+WEYL_STEP = np.uint64(0x9E3779B9)
+LOW_32_BITS = np.uint64(0xFFFFFFFF)
+
+
+@numba.njit(inline="always")
+def weyl_start(hash_key, from_node, n):
+    """Start of a source's Weyl sequence in epoch ``n``: a hash of
+    (``hash_key``, source, epoch)."""
+    return splitmix64(
+        hash_key
+        ^ (np.uint64(from_node) * np.uint64(0x9E3779B97F4A7C15))
+        ^ (np.uint64(n) * np.uint64(0xD1B54A32D192ED03))
+    )
+
+
 @numba.njit(
     inline="always",
     locals={
         "raw_index": numba.types.intp,
         "to_node": numba.types.intp,
         "range_start": numba.types.intp,
-        "selection": numba.types.uint64,
         "n_fired": numba.types.intp,
         "n_neg": numba.types.intp,
-        "fired": numba.types.int64,
+        "total": numba.types.int64,
+        "x": numba.types.uint64,
+        "span": numba.types.uint64,
     },
 )
 def resolve_source_samples(
@@ -676,7 +713,7 @@ def resolve_source_samples(
     firing_rates,
     negatives_per_firing,
     n,
-    rng_state,
+    hash_key,
     to_node_order,
     source_ranks,
     negative_selection_range,
@@ -689,45 +726,59 @@ def resolve_source_samples(
 ):
     """Resolve a source's samples for epoch ``n`` to rows, prefetching each.
 
-    1. Compact the firing edges: every edge index is stored and the count
-       advances only if the edge fires. Whether an edge fires is close to
-       random, so branching on it costs a misprediction per firing edge.
-    2. Each firing edge's target goes to ``positive_rows`` and its negative
-       samples (``negatives_for_firing``, rows hashed from the edge, epoch
-       and ``rng_state``; excluded graph neighbours dropped) to
-       ``negative_rows``.
+    1. Compact the firing edges (``edge_fires``): every edge index is stored
+       and the count advances only if the edge fires. Whether an edge fires
+       is close to random, so branching on it costs a misprediction per
+       firing edge.
+    2. Each firing edge's target goes to ``positive_rows``. The source then
+       draws the sum over its firings of ``negatives_for_firing`` negative
+       samples from one Weyl sequence: x advances by ``WEYL_STEP``
+       (mod 2^32) per sample from ``weyl_start(hash_key, source, n)``, and
+       the sample is the (x / 2^32) quantile of its window of
+       ``to_node_order`` (the whole of it when the range is n). Excluded
+       graph neighbours are dropped.
 
     Rows depend only on the schedule (and the hard-negative order), never on
-    positions. Returns (number of positive rows, number of negative rows).
+    positions, so the caller resolves the next source while computing this
+    one's forces. Returns (number of positive rows, number of negative rows).
     """
     n_vertices = embedding.shape[0]
     edge_start = csr_indptr[from_node]
     edge_end = csr_indptr[from_node + 1]
     n_fired = 0
-    for raw_index in range(edge_start, edge_end):
-        fired_edges[n_fired] = raw_index
-        n_fired += edge_firing(firing_rates[raw_index], n) > 0
+    if n >= 1:
+        for raw_index in range(edge_start, edge_end):
+            fired_edges[n_fired] = raw_index
+            n_fired += edge_fires(firing_rates[raw_index], n)
+
+    total = 0
+    for j in range(n_fired):
+        raw_index = fired_edges[j]
+        to_node = csr_indices[raw_index]
+        positive_rows[j] = to_node
+        prefetch_row(embedding, to_node)
+        total += negatives_for_firing(
+            edge_fired_count(firing_rates[raw_index], n), negatives_per_firing
+        )
 
     range_start = 0
     if negative_selection_range < n_vertices:
         range_start = get_range_limits(
             source_ranks[from_node], negative_selection_range, n_vertices
         )
+    span = np.uint64(negative_selection_range)
+    x = weyl_start(hash_key, from_node, n)
     n_neg = 0
-    for j in range(n_fired):
-        raw_index = fired_edges[j]
-        to_node = csr_indices[raw_index]
-        positive_rows[j] = to_node
+    for p in range(total):
+        x = (x + WEYL_STEP) & LOW_32_BITS
+        to_node = to_node_order[range_start + np.intp((x * span) >> np.uint64(32))]
+        negative_rows[n_neg] = to_node
         prefetch_row(embedding, to_node)
-        fired = edge_fired_count(firing_rates[raw_index], n)
-        for p in range(negatives_for_firing(fired, negatives_per_firing)):
-            selection = (
-                np.uint64(raw_index) * np.uint64(n + p + 1) * np.uint64(rng_state)
-            ) % np.uint64(negative_selection_range)
-            to_node = to_node_order[range_start + np.intp(selection)]
-            if exclude_graph_neighbors:
-                if to_node == from_node:
-                    continue
+        keep = True
+        if exclude_graph_neighbors:
+            if to_node == from_node:
+                keep = False
+            else:
                 exclusion_start = exclusion_indptr[from_node]
                 exclusion_end = exclusion_indptr[from_node + 1]
                 position = np.searchsorted(
@@ -737,10 +788,8 @@ def resolve_source_samples(
                     position < exclusion_end - exclusion_start
                     and exclusion_indices[exclusion_start + position] == to_node
                 ):
-                    continue
-            negative_rows[n_neg] = to_node
-            prefetch_row(embedding, to_node)
-            n_neg += 1
+                    keep = False
+        n_neg += keep
     return n_fired, n_neg
 
 
@@ -853,22 +902,29 @@ def adam_layout_epoch(
     are drawn from a window of ``negative_selection_range`` rows of
     ``to_node_order`` around the row's rank ``source_ranks[row]`` (the whole
     of ``to_node_order`` when the range is n), and their repulsion is
-    multiplied by ``negative_sample_scale``. Each source's samples are
-    resolved to rows (``resolve_source_samples``) before its forces are
-    computed (``source_forces``). Every row reads the embedding as it was at
+    multiplied by ``negative_sample_scale``; they come from one Weyl
+    sequence per source seeded by hashing (``rng_state``, source, epoch).
+    Each worker resolves source i + 1's samples to rows
+    (``resolve_source_samples``, which prefetches them) before computing
+    source i's forces (``source_forces``), so every row has a source's worth
+    of work to arrive. Every row reads the embedding as it was at
     the start of the epoch and writes only its own update row, so rows are
     scheduled dynamically over ``n_workers`` workers without changing the
     result.
     """
     n_vertices = embedding.shape[0]
+    hash_key = splitmix64(np.uint64(rng_state))
     next_chunk = np.zeros(1, dtype=np.int64)
     # A firing draws at most floor(negatives_per_firing) + 1 negatives
     slots = np.int64(np.floor(negatives_per_firing)) + 1
     for worker in numba.prange(max(1, n_workers)):
+        # Two sets of scratch: source i + 1 is resolved into one while source
+        # i's forces are computed from the other
         capacity = 64
-        fired_edges = np.empty(capacity, dtype=np.intp)
-        positive_rows = np.empty(capacity, dtype=np.intp)
-        negative_rows = np.empty(capacity * slots, dtype=np.intp)
+        fired_edges = np.empty((2, capacity), dtype=np.intp)
+        positive_rows = np.empty((2, capacity), dtype=np.intp)
+        negative_rows = np.empty((2, capacity * slots), dtype=np.intp)
+        counts = np.zeros((2, 2), dtype=np.intp)
         while True:
             chunk_start = _atomic_fetch_add(next_chunk, SOURCE_CHUNK)
             if chunk_start >= n_vertices:
@@ -879,47 +935,51 @@ def adam_layout_epoch(
                 largest = max(largest, csr_indptr[from_node + 1] - csr_indptr[from_node])
             if largest > capacity:
                 capacity = 2 * largest
-                fired_edges = np.empty(capacity, dtype=np.intp)
-                positive_rows = np.empty(capacity, dtype=np.intp)
-                negative_rows = np.empty(capacity * slots, dtype=np.intp)
-            for from_node in range(chunk_start, chunk_end):
-                n_pos, n_neg = resolve_source_samples(
-                    from_node,
-                    embedding,
-                    csr_indptr,
-                    csr_indices,
-                    firing_rates,
-                    negatives_per_firing,
-                    n,
-                    rng_state,
-                    to_node_order,
-                    source_ranks,
-                    negative_selection_range,
-                    exclude_graph_neighbors,
-                    exclusion_indptr,
-                    exclusion_indices,
-                    fired_edges,
-                    positive_rows,
-                    negative_rows,
-                )
-                source_forces(
-                    from_node,
-                    embedding,
-                    updates,
-                    n_pos,
-                    n_neg,
-                    positive_rows,
-                    negative_rows,
-                    noise_level,
-                    gamma,
-                    negative_sample_scale,
-                    attraction_scale,
-                    tanh_cap,
-                    repulsion_table,
-                    use_repulsion_table,
-                    attraction_table,
-                    use_attraction_table,
-                )
+                fired_edges = np.empty((2, capacity), dtype=np.intp)
+                positive_rows = np.empty((2, capacity), dtype=np.intp)
+                negative_rows = np.empty((2, capacity * slots), dtype=np.intp)
+            for from_node in range(chunk_start, chunk_end + 1):
+                if from_node < chunk_end:
+                    ahead = (from_node - chunk_start) & 1
+                    counts[ahead, 0], counts[ahead, 1] = resolve_source_samples(
+                        from_node,
+                        embedding,
+                        csr_indptr,
+                        csr_indices,
+                        firing_rates,
+                        negatives_per_firing,
+                        n,
+                        hash_key,
+                        to_node_order,
+                        source_ranks,
+                        negative_selection_range,
+                        exclude_graph_neighbors,
+                        exclusion_indptr,
+                        exclusion_indices,
+                        fired_edges[ahead],
+                        positive_rows[ahead],
+                        negative_rows[ahead],
+                    )
+                if from_node > chunk_start:
+                    current = (from_node - 1 - chunk_start) & 1
+                    source_forces(
+                        from_node - 1,
+                        embedding,
+                        updates,
+                        counts[current, 0],
+                        counts[current, 1],
+                        positive_rows[current],
+                        negative_rows[current],
+                        noise_level,
+                        gamma,
+                        negative_sample_scale,
+                        attraction_scale,
+                        tanh_cap,
+                        repulsion_table,
+                        use_repulsion_table,
+                        attraction_table,
+                        use_attraction_table,
+                    )
 
 
 @numba.njit(fastmath=FASTMATH_FLAGS, parallel=True, cache=True)
