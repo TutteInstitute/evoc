@@ -59,8 +59,13 @@ from .integer_dot import (
 from .quantization import dot_distance_to_internal, encode_sq8_build
 
 # Below this many features the faster SQ8 distances do not pay for the wider
-# approximate heaps (upstream measured 256 features 11-15% slower).
-MIN_DIMENSION = 512
+# approximate heaps. Measured at 12 threads, k = 15 / 30 (Track K sweep):
+# 128 features were 9-18% slower than the plain build; 256 were up to 8%
+# faster but lost up to 0.02 recall@30 on PCA'd single-cell data; 384 were
+# 4-16% faster with +0.002 to +0.027 recall on DBpedia sentence embeddings and
+# PCA'd CIFAR CLIP features, though PCA'd single-cell data (TMS droplet) lost
+# 0.006 / 0.012 recall@15 / @30 (0.008 @30 at 512 features too).
+MIN_DIMENSION = 384
 APPROX_WIDTH = 1.25
 INF = np.float32(np.inf)
 
