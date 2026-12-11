@@ -98,3 +98,153 @@ def test_negatives_for_firing(c):
             for k in range(1, 200)
         ]
         assert counts == umap
+
+
+# ----------------------------------------------- kernel against a reference
+from evoc.node_embedding import (  # noqa: E402
+    attraction_coefficient,
+    get_range_limits,
+    make_attraction_table,
+    make_repulsion_table,
+    projection_order_and_source_ranks,
+    radial_lookup,
+    resolve_source_samples,
+    source_forces,
+    tanh_repulsion_coefficient,
+)
+
+_MASK64 = (1 << 64) - 1
+
+
+def random_graph(rng, n, k, dim):
+    """A random graph with sorted rows, random positions and firing rates."""
+    indptr = np.zeros(n + 1, dtype=np.int64)
+    rows = []
+    for i in range(n):
+        degree = rng.randint(1, k + 1)
+        targets = np.sort(rng.choice(np.delete(np.arange(n), i), degree, replace=False))
+        rows.append(targets)
+        indptr[i + 1] = indptr[i] + degree
+    indices = np.concatenate(rows).astype(np.int32)
+    weights = rng.uniform(0.0, 1.0, indices.shape[0]).astype(np.float32)
+    firing_rates = firing_rates_from_epochs(make_epochs_per_sample(weights, 50), 50)
+    embedding = rng.normal(scale=3.0, size=(n, dim)).astype(np.float32)
+    return embedding, indptr, indices, firing_rates
+
+
+def reference_negative_rows(source, n_vertices, indptr, indices, rates, epoch, c,
+                            rng_state, order, ranks, selection_range, exclude):
+    """Negative rows of a source, in order, as plain Python."""
+    if selection_range < n_vertices:
+        start = get_range_limits(ranks[source], selection_range, n_vertices)
+    else:
+        start = 0
+    neighbours = set(int(t) for t in indices[indptr[source]:indptr[source + 1]])
+    rows = []
+    for e in range(indptr[source], indptr[source + 1]):
+        rate = int(rates[e])
+        if epoch < 1 or (epoch * rate) >> 31 == ((epoch - 1) * rate) >> 31:
+            continue
+        fired = (epoch * rate) >> 31
+        drawn = lambda k: max(int(np.floor(k * c)) - 1, 0)
+        for p in range(drawn(fired) - drawn(fired - 1)):
+            selection = ((e * (epoch + p + 1) * rng_state) & _MASK64) % selection_range
+            node = int(order[start + selection])
+            if exclude and (node == source or node in neighbours):
+                continue
+            rows.append(node)
+    return rows
+
+
+def reference_source_gradient(source, embedding, indptr, indices, rates, epoch, c,
+                              negative_rows, noise_level, gamma, scale, tanh_cap,
+                              tables):
+    """A source's summed gradient (attraction, then repulsion) as plain Python."""
+    current = embedding[source]
+    positives = [
+        int(indices[e])
+        for e in range(indptr[source], indptr[source + 1])
+        if epoch >= 1 and (epoch * int(rates[e])) >> 31 > ((epoch - 1) * int(rates[e])) >> 31
+    ]
+    attraction_table, repulsion_table = tables
+    gradient = np.zeros(embedding.shape[1], dtype=np.float64)
+    for row in positives:
+        delta = current - embedding[row]
+        t = np.float32(np.dot(delta, delta))
+        if t > 0:
+            coeff = -1.0 if attraction_table is None else radial_lookup(t, attraction_table)
+            coeff = attraction_coefficient(t, noise_level) if coeff < 0 else -coeff
+            gradient += coeff * delta
+    for row in negative_rows:
+        delta = current - embedding[row]
+        t = np.float32(np.dot(delta, delta))
+        if tanh_cap:
+            if t > 0:
+                coeff = -1.0 if repulsion_table is None else radial_lookup(t, repulsion_table)
+                if coeff < 0:
+                    coeff = tanh_repulsion_coefficient(t, gamma, scale)
+                gradient += coeff * delta
+        elif t > 1e-2:
+            coeff = scale * gamma * 4.0 / ((1.0 + 0.25 * t) * t)
+            gradient += np.clip(coeff * delta, -4, 4)
+    return gradient, positives
+
+
+@pytest.mark.parametrize("dim", [2, 4])
+@pytest.mark.parametrize(
+    "mode", ["uniform", "window", "window-exclude", "clip", "tables"]
+)
+def test_source_samples_and_forces_match_reference(dim, mode):
+    rng = np.random.RandomState(9)
+    n, c, noise_level, gamma = 800, 5 / 1.5, 0.5, 2.5
+    embedding, indptr, indices, rates = random_graph(rng, n, 12, dim)
+    window = mode.startswith("window")
+    exclude = mode == "window-exclude"
+    tanh_cap = mode != "clip"
+    selection_range = 200 if window else n
+    scale = 0.4 if window else 1.0
+    if window:
+        order, ranks = projection_order_and_source_ranks(embedding, np.random.RandomState(2))
+    else:
+        order, ranks = np.arange(n, dtype=np.int64), np.arange(n, dtype=np.int64)
+    if mode == "tables":
+        tables = (make_attraction_table(noise_level), make_repulsion_table(gamma, scale))
+    else:
+        tables = (None, None)
+    dummy = np.zeros(1, dtype=np.float64)
+    rng_state = 1234567
+    fired_edges = np.empty(64, np.intp)
+    positive_rows = np.empty(64, np.intp)
+    negative_rows = np.empty(64 * (int(c) + 1), np.intp)
+    n_checked = 0
+    for epoch in (0, 1, 2, 3, 7, 20):
+        updates = np.zeros((n, dim), dtype=np.float32)
+        for source in range(0, n, 5):
+            n_pos, n_neg = resolve_source_samples(
+                source, embedding, indptr, indices, rates, c, epoch, rng_state,
+                order, ranks, selection_range, exclude, indptr, indices,
+                fired_edges, positive_rows, negative_rows,
+            )
+            expected_negatives = reference_negative_rows(
+                source, n, indptr, indices, rates, epoch, c, rng_state, order, ranks,
+                selection_range, exclude,
+            )
+            assert list(negative_rows[:n_neg]) == expected_negatives
+            source_forces(
+                source, embedding, updates, n_pos, n_neg, positive_rows, negative_rows,
+                np.float32(noise_level), np.float32(gamma), np.float32(scale),
+                np.float32(1.0), tanh_cap,
+                dummy if tables[1] is None else tables[1], tables[1] is not None,
+                dummy if tables[0] is None else tables[0], tables[0] is not None,
+            )
+            expected, positives = reference_source_gradient(
+                source, embedding, indptr, indices, rates, epoch, c, expected_negatives,
+                noise_level, gamma, scale, tanh_cap, tables,
+            )
+            assert list(positive_rows[:n_pos]) == positives
+            step = max(1.0, np.abs(expected).max())
+            np.testing.assert_allclose(updates[source], expected, rtol=1e-4, atol=1e-5 * step)
+            n_checked += n_neg
+        if epoch == 0:
+            assert not np.any(updates)
+    assert n_checked > 1000

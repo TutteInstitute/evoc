@@ -620,22 +620,203 @@ def negatives_for_firing(fired, negatives_per_firing):
     )
 
 
+@intrinsic
+def prefetch_row(typingctx, data, row):
+    """Hint the CPU to fetch the cache line holding ``data[row, 0]`` (a 2-D
+    C-contiguous array; float32 rows of up to 16 bytes sit on one 64-byte
+    line). Follows pynndescent.utils.prefetch_element (UMAP's _prefetch_row).
+    """
+    if not (isinstance(data, types.Array) and data.ndim == 2):
+        return None
+
+    def codegen(context, builder, sig, args):
+        from llvmlite import ir
+
+        array_type = sig.args[0]
+        array = context.make_array(array_type)(context, builder, args[0])
+        r = context.cast(builder, args[1], sig.args[1], types.intp)
+        zero = context.get_constant(types.intp, 0)
+        pointer = cgutils.get_item_pointer(
+            context, builder, array_type, array, [r, zero], wraparound=False
+        )
+        byte_pointer = ir.IntType(8).as_pointer()
+        int32 = ir.IntType(32)
+        prefetch = cgutils.get_or_insert_function(
+            builder.module,
+            ir.FunctionType(ir.VoidType(), [byte_pointer, int32, int32, int32]),
+            "llvm.prefetch.p0",
+        )
+        # read access, high temporal locality, data cache
+        builder.call(
+            prefetch,
+            [builder.bitcast(pointer, byte_pointer), int32(0), int32(3), int32(1)],
+        )
+        return context.get_dummy_value()
+
+    return types.void(data, row), codegen
+
+
 @numba.njit(
-    fastmath=FASTMATH_FLAGS,
-    parallel=True,
-    cache=True,
+    inline="always",
     locals={
-        "from_node": numba.types.intp,
-        "to_node": numba.types.intp,
         "raw_index": numba.types.intp,
+        "to_node": numba.types.intp,
         "range_start": numba.types.intp,
         "selection": numba.types.uint64,
-        "dist_squared": numba.types.float32,
-        "grad_coeff": numba.types.float32,
-        "n_neg_samples": numba.types.intp,
+        "n_fired": numba.types.intp,
+        "n_neg": numba.types.intp,
         "fired": numba.types.int64,
     },
 )
+def resolve_source_samples(
+    from_node,
+    embedding,
+    csr_indptr,
+    csr_indices,
+    firing_rates,
+    negatives_per_firing,
+    n,
+    rng_state,
+    to_node_order,
+    source_ranks,
+    negative_selection_range,
+    exclude_graph_neighbors,
+    exclusion_indptr,
+    exclusion_indices,
+    fired_edges,
+    positive_rows,
+    negative_rows,
+):
+    """Resolve a source's samples for epoch ``n`` to rows, prefetching each.
+
+    1. Compact the firing edges: every edge index is stored and the count
+       advances only if the edge fires. Whether an edge fires is close to
+       random, so branching on it costs a misprediction per firing edge.
+    2. Each firing edge's target goes to ``positive_rows`` and its negative
+       samples (``negatives_for_firing``, rows hashed from the edge, epoch
+       and ``rng_state``; excluded graph neighbours dropped) to
+       ``negative_rows``.
+
+    Rows depend only on the schedule (and the hard-negative order), never on
+    positions. Returns (number of positive rows, number of negative rows).
+    """
+    n_vertices = embedding.shape[0]
+    edge_start = csr_indptr[from_node]
+    edge_end = csr_indptr[from_node + 1]
+    n_fired = 0
+    for raw_index in range(edge_start, edge_end):
+        fired_edges[n_fired] = raw_index
+        n_fired += edge_firing(firing_rates[raw_index], n) > 0
+
+    range_start = 0
+    if negative_selection_range < n_vertices:
+        range_start = get_range_limits(
+            source_ranks[from_node], negative_selection_range, n_vertices
+        )
+    n_neg = 0
+    for j in range(n_fired):
+        raw_index = fired_edges[j]
+        to_node = csr_indices[raw_index]
+        positive_rows[j] = to_node
+        prefetch_row(embedding, to_node)
+        fired = edge_fired_count(firing_rates[raw_index], n)
+        for p in range(negatives_for_firing(fired, negatives_per_firing)):
+            selection = (
+                np.uint64(raw_index) * np.uint64(n + p + 1) * np.uint64(rng_state)
+            ) % np.uint64(negative_selection_range)
+            to_node = to_node_order[range_start + np.intp(selection)]
+            if exclude_graph_neighbors:
+                if to_node == from_node:
+                    continue
+                exclusion_start = exclusion_indptr[from_node]
+                exclusion_end = exclusion_indptr[from_node + 1]
+                position = np.searchsorted(
+                    exclusion_indices[exclusion_start:exclusion_end], to_node
+                )
+                if (
+                    position < exclusion_end - exclusion_start
+                    and exclusion_indices[exclusion_start + position] == to_node
+                ):
+                    continue
+            negative_rows[n_neg] = to_node
+            prefetch_row(embedding, to_node)
+            n_neg += 1
+    return n_fired, n_neg
+
+
+@numba.njit(
+    fastmath=FASTMATH_FLAGS,
+    inline="always",
+    locals={
+        "dist_squared": numba.types.float32,
+        "grad_coeff": numba.types.float32,
+    },
+)
+def source_forces(
+    from_node,
+    embedding,
+    updates,
+    n_pos,
+    n_neg,
+    positive_rows,
+    negative_rows,
+    noise_level,
+    gamma,
+    negative_sample_scale,
+    attraction_scale,
+    tanh_cap,
+    repulsion_table,
+    use_repulsion_table,
+    attraction_table,
+    use_attraction_table,
+):
+    """Add a resolved source's attractive and repulsive gradients to its
+    update row (attraction first, then repulsion)."""
+    dim = embedding.shape[1]
+    current = embedding[from_node]
+    for j in range(n_pos):
+        other = embedding[positive_rows[j]]
+        dist_squared = rdist(current, other)
+        if dist_squared > 0.0:
+            grad_coeff = -1.0
+            if use_attraction_table:
+                grad_coeff = radial_lookup(dist_squared, attraction_table)
+            if grad_coeff < 0.0:
+                grad_coeff = attraction_coefficient(dist_squared, noise_level)
+            else:
+                grad_coeff = -grad_coeff
+            grad_coeff *= attraction_scale
+            for d in range(dim):
+                updates[from_node, d] += grad_coeff * (current[d] - other[d])
+    for j in range(n_neg):
+        other = embedding[negative_rows[j]]
+        dist_squared = rdist(current, other)
+        if tanh_cap:
+            if dist_squared > 0.0:
+                grad_coeff = -1.0
+                if use_repulsion_table:
+                    grad_coeff = radial_lookup(dist_squared, repulsion_table)
+                if grad_coeff < 0.0:
+                    grad_coeff = tanh_repulsion_coefficient(
+                        dist_squared, gamma, negative_sample_scale
+                    )
+                for d in range(dim):
+                    updates[from_node, d] += grad_coeff * (current[d] - other[d])
+        elif dist_squared > 1e-2:
+            grad_coeff = (
+                negative_sample_scale
+                * gamma
+                * 4.0
+                / ((1.0 + 0.25 * dist_squared) * dist_squared)
+            )
+            if grad_coeff > 0.0:
+                for d in range(dim):
+                    updates[from_node, d] += clip(
+                        grad_coeff * (current[d] - other[d]), -4, 4
+                    )
+
+
+@numba.njit(fastmath=FASTMATH_FLAGS, parallel=True, cache=True)
 def adam_layout_epoch(
     embedding,
     csr_indptr,
@@ -672,101 +853,73 @@ def adam_layout_epoch(
     are drawn from a window of ``negative_selection_range`` rows of
     ``to_node_order`` around the row's rank ``source_ranks[row]`` (the whole
     of ``to_node_order`` when the range is n), and their repulsion is
-    multiplied by ``negative_sample_scale``. Every row reads the embedding as
-    it was at the start of the epoch and writes only its own update row, so
-    rows are scheduled dynamically over ``n_workers`` workers without
-    changing the result.
+    multiplied by ``negative_sample_scale``. Each source's samples are
+    resolved to rows (``resolve_source_samples``) before its forces are
+    computed (``source_forces``). Every row reads the embedding as it was at
+    the start of the epoch and writes only its own update row, so rows are
+    scheduled dynamically over ``n_workers`` workers without changing the
+    result.
     """
     n_vertices = embedding.shape[0]
-    dim = embedding.shape[1]
-    hard_negatives = negative_selection_range < n_vertices
     next_chunk = np.zeros(1, dtype=np.int64)
+    # A firing draws at most floor(negatives_per_firing) + 1 negatives
+    slots = np.int64(np.floor(negatives_per_firing)) + 1
     for worker in numba.prange(max(1, n_workers)):
+        capacity = 64
+        fired_edges = np.empty(capacity, dtype=np.intp)
+        positive_rows = np.empty(capacity, dtype=np.intp)
+        negative_rows = np.empty(capacity * slots, dtype=np.intp)
         while True:
             chunk_start = _atomic_fetch_add(next_chunk, SOURCE_CHUNK)
             if chunk_start >= n_vertices:
                 break
             chunk_end = min(chunk_start + SOURCE_CHUNK, n_vertices)
+            largest = 0
             for from_node in range(chunk_start, chunk_end):
-                current = embedding[from_node]
-                range_start = 0
-                if hard_negatives:
-                    range_start = get_range_limits(
-                        source_ranks[from_node], negative_selection_range, n_vertices
-                    )
-
-                for raw_index in range(csr_indptr[from_node], csr_indptr[from_node + 1]):
-                    fired = edge_firing(firing_rates[raw_index], n)
-                    if fired == 0:
-                        continue
-                    to_node = csr_indices[raw_index]
-                    other = embedding[to_node]
-
-                    dist_squared = rdist(current, other)
-
-                    if dist_squared > 0.0:
-                        grad_coeff = -1.0
-                        if use_attraction_table:
-                            grad_coeff = radial_lookup(dist_squared, attraction_table)
-                        if grad_coeff < 0.0:
-                            grad_coeff = attraction_coefficient(dist_squared, noise_level)
-                        else:
-                            grad_coeff = -grad_coeff
-                        grad_coeff *= attraction_scale
-                        for d in range(dim):
-                            updates[from_node, d] += grad_coeff * (current[d] - other[d])
-
-                    n_neg_samples = negatives_for_firing(fired, negatives_per_firing)
-
-                    for p in range(n_neg_samples):
-                        selection = (
-                            np.uint64(raw_index)
-                            * np.uint64(n + p + 1)
-                            * np.uint64(rng_state)
-                        ) % np.uint64(negative_selection_range)
-                        to_node = to_node_order[range_start + np.intp(selection)]
-                        if exclude_graph_neighbors:
-                            if to_node == from_node:
-                                continue
-                            edge_start = exclusion_indptr[from_node]
-                            edge_end = exclusion_indptr[from_node + 1]
-                            position = np.searchsorted(
-                                exclusion_indices[edge_start:edge_end], to_node
-                            )
-                            if (
-                                position < edge_end - edge_start
-                                and exclusion_indices[edge_start + position] == to_node
-                            ):
-                                continue
-                        other = embedding[to_node]
-
-                        dist_squared = rdist(current, other)
-
-                        if tanh_cap:
-                            if dist_squared > 0.0:
-                                grad_coeff = -1.0
-                                if use_repulsion_table:
-                                    grad_coeff = radial_lookup(dist_squared, repulsion_table)
-                                if grad_coeff < 0.0:
-                                    grad_coeff = tanh_repulsion_coefficient(
-                                        dist_squared, gamma, negative_sample_scale
-                                    )
-                                for d in range(dim):
-                                    updates[from_node, d] += grad_coeff * (
-                                        current[d] - other[d]
-                                    )
-                        elif dist_squared > 1e-2:
-                            grad_coeff = (
-                                negative_sample_scale
-                                * gamma
-                                * 4.0
-                                / ((1.0 + 0.25 * dist_squared) * dist_squared)
-                            )
-                            if grad_coeff > 0.0:
-                                for d in range(dim):
-                                    updates[from_node, d] += clip(
-                                        grad_coeff * (current[d] - other[d]), -4, 4
-                                    )
+                largest = max(largest, csr_indptr[from_node + 1] - csr_indptr[from_node])
+            if largest > capacity:
+                capacity = 2 * largest
+                fired_edges = np.empty(capacity, dtype=np.intp)
+                positive_rows = np.empty(capacity, dtype=np.intp)
+                negative_rows = np.empty(capacity * slots, dtype=np.intp)
+            for from_node in range(chunk_start, chunk_end):
+                n_pos, n_neg = resolve_source_samples(
+                    from_node,
+                    embedding,
+                    csr_indptr,
+                    csr_indices,
+                    firing_rates,
+                    negatives_per_firing,
+                    n,
+                    rng_state,
+                    to_node_order,
+                    source_ranks,
+                    negative_selection_range,
+                    exclude_graph_neighbors,
+                    exclusion_indptr,
+                    exclusion_indices,
+                    fired_edges,
+                    positive_rows,
+                    negative_rows,
+                )
+                source_forces(
+                    from_node,
+                    embedding,
+                    updates,
+                    n_pos,
+                    n_neg,
+                    positive_rows,
+                    negative_rows,
+                    noise_level,
+                    gamma,
+                    negative_sample_scale,
+                    attraction_scale,
+                    tanh_cap,
+                    repulsion_table,
+                    use_repulsion_table,
+                    attraction_table,
+                    use_attraction_table,
+                )
 
 
 @numba.njit(fastmath=FASTMATH_FLAGS, parallel=True, cache=True)
