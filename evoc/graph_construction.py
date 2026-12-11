@@ -4,6 +4,7 @@ import numba
 from scipy.sparse import csr_array
 
 from ._numba_flags import FASTMATH_FLAGS
+from .search.search_graph import _transpose_csr
 
 INT32_MIN = np.iinfo(np.int32).min + 1
 INT32_MAX = np.iinfo(np.int32).max - 1
@@ -243,17 +244,17 @@ def smooth_knn_dist_serial(
     fastmath=FASTMATH_FLAGS,
     cache=True,
 )
-def compute_membership_strengths(
+def membership_values(
     knn_indices,
     knn_dists,
     sigmas,
     rhos,
 ):
+    """Membership strength of each kNN edge, flattened row-major (zero for
+    missing neighbours and self edges)."""
     n_samples = knn_indices.shape[0]
     n_neighbors = knn_indices.shape[1]
 
-    rows = np.zeros(knn_indices.size, dtype=np.int32)
-    cols = np.zeros(knn_indices.size, dtype=np.int32)
     vals = np.zeros(knn_indices.size, dtype=np.float32)
 
     for i in numba.prange(n_samples):
@@ -270,10 +271,23 @@ def compute_membership_strengths(
             else:
                 val = np.exp(-((knn_dists[i, j] - rhos[i]) / (sigma)))
 
-            rows[i * n_neighbors + j] = i
-            cols[i * n_neighbors + j] = idx
             vals[i * n_neighbors + j] = val
 
+    return vals
+
+
+def compute_membership_strengths(knn_indices, knn_dists, sigmas, rhos):
+    """COO triples (rows, cols, vals) of the directed membership graph; missing
+    neighbours give (0, 0, 0). ``neighbor_graph_matrix`` only needs the values
+    (:func:`membership_values`)."""
+    knn_indices = np.asarray(knn_indices)
+    vals = membership_values(knn_indices, knn_dists, sigmas, rhos)
+    n_samples, n_neighbors = knn_indices.shape
+    present = (knn_indices != -1).ravel()
+    rows = np.where(
+        present, np.repeat(np.arange(n_samples, dtype=np.int32), n_neighbors), 0
+    ).astype(np.int32)
+    cols = np.where(present, knn_indices.ravel(), 0).astype(np.int32)
     return rows, cols, vals
 
 
@@ -330,28 +344,6 @@ def _knn_rows_to_csr(knn_indices, vals, n_threads):
             indices[start + j] = columns[i, j]
             data[start + j] = weights[i, j]
     return indptr, indices, data
-
-
-@numba.njit(cache=True)
-def _csr_transpose(indptr, indices, data, n_cols):
-    """CSR arrays of the transpose (columns come out sorted)."""
-    n_rows = indptr.shape[0] - 1
-    t_indptr = np.zeros(n_cols + 1, dtype=np.int64)
-    for k in range(indices.shape[0]):
-        t_indptr[indices[k] + 1] += 1
-    for c in range(n_cols):
-        t_indptr[c + 1] += t_indptr[c]
-    cursor = t_indptr[:n_cols].copy()
-    t_indices = np.empty(indices.shape[0], dtype=np.int32)
-    t_data = np.empty(indices.shape[0], dtype=np.float32)
-    for r in range(n_rows):
-        for k in range(indptr[r], indptr[r + 1]):
-            c = indices[k]
-            pos = cursor[c]
-            t_indices[pos] = r
-            t_data[pos] = data[k]
-            cursor[c] = pos + 1
-    return t_indptr, t_indices, t_data
 
 
 @numba.njit(parallel=True, cache=True)
@@ -429,7 +421,11 @@ def fuzzy_union(indptr, indices, data, n_samples):
     """CSR arrays of the fuzzy union A + A^T - A * A^T of a square CSR graph
     with sorted columns, computed with a two-pass parallel merge of each row of
     A with the same row of A^T (ported from UMAP 0.6, mix ratio 1)."""
-    t_indptr, t_indices, t_data = _csr_transpose(indptr, indices, data, n_samples)
+    # Square graph: the parallel bucketed transpose of the search graph
+    # (sources ascend within each row, as the union merge needs)
+    t_indptr, t_indices, t_data = _transpose_csr(
+        indptr, indices, data, numba.get_num_threads()
+    )
     counts = _fuzzy_union_counts(indptr, indices, t_indptr, t_indices)
     result_indptr = np.zeros(n_samples + 1, dtype=np.int64)
     np.cumsum(counts, out=result_indptr[1:])
@@ -492,7 +488,7 @@ def neighbor_graph_matrix(
         float(n_neighbors),
     )
 
-    _, _, vals = compute_membership_strengths(knn_indices, knn_dists, sigmas, rhos)
+    vals = membership_values(knn_indices, knn_dists, sigmas, rhos)
 
     # Directed graph in CSR form (sorted columns, zeros dropped), then its
     # fuzzy union with its transpose, A + A^T - A * A^T, merged row by row in
@@ -506,7 +502,11 @@ def neighbor_graph_matrix(
 
     index_dtype = np.int32 if indptr[-1] <= np.iinfo(np.int32).max else np.int64
     result = csr_array(
-        (data, indices.astype(index_dtype, copy=False), indptr.astype(index_dtype)),
+        (
+            data,
+            indices.astype(index_dtype, copy=False),
+            indptr.astype(index_dtype, copy=False),
+        ),
         shape=(n_samples, n_samples),
     )
     # Columns are sorted and unique in every row
