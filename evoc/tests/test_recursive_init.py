@@ -304,3 +304,25 @@ def test_anchor_pads_missing_axes():
     anchor, mask = ri.anchor_reference(X, 6, 16384, np.random.RandomState(0))
     assert anchor.shape == (200, 6) and mask.all()
     assert np.all((anchor >= 0) & (anchor <= 10))
+
+
+def test_centered_products_replace_non_finite_values_by_the_mean():
+    # UMAP 4d80b8c: a non-finite entry must not spread through the anchor PCA
+    rng = np.random.RandomState(0)
+    data = rng.normal(size=(60, 7)).astype(np.float32)
+    data[3, 2] = np.nan
+    data[10, 5] = np.inf
+    data[11, 0] = -np.inf
+    rows = np.arange(5, 60)
+    mean = rng.normal(size=7)
+    filled = data.astype(np.float64)
+    bad = ~np.isfinite(filled)
+    filled[bad] = np.broadcast_to(mean, filled.shape)[bad]
+    right = rng.normal(size=(7, 4))
+    product = ri._centered_product(data, rows, mean, right)
+    assert np.all(np.isfinite(product))
+    np.testing.assert_allclose(product, (filled[rows] - mean) @ right, rtol=1e-10, atol=1e-10)
+    left = rng.normal(size=(rows.shape[0], 3))
+    product = ri._centered_transpose_product(data, rows, mean, left, 4)
+    assert np.all(np.isfinite(product))
+    np.testing.assert_allclose(product, (filled[rows] - mean).T @ left, rtol=1e-10, atol=1e-10)
