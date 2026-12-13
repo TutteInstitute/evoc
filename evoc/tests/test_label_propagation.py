@@ -6,7 +6,7 @@ from scipy.sparse import csr_matrix
 from sklearn.datasets import make_blobs
 from sklearn.preprocessing import normalize
 
-from evoc import label_propagation as lp
+from evoc import EVoC, label_propagation as lp
 from evoc.common_nndescent import tau_rand, tau_rand_int
 from evoc.graph_construction import neighbor_graph_matrix
 from evoc.knn_graph import knn_graph
@@ -267,16 +267,16 @@ def test_partition_expander_matches_sparse_formulation(symmetric):
         )
 
 
-@pytest.mark.parametrize("dtype", [np.float32, np.int8, np.uint8])
+@pytest.mark.parametrize("dtype", [np.float16, np.float32, np.float64, np.int8, np.uint8])
 def test_composed_data_map_matches_level_by_level_reduction(dtype):
     rng = np.random.RandomState(11)
-    if dtype == np.float32:
-        data = rng.normal(size=(2000, 37)).astype(np.float32)
+    if np.issubdtype(dtype, np.floating):
+        data = rng.normal(size=(2000, 37)).astype(dtype)
     else:
         info = np.iinfo(dtype)
         data = rng.randint(info.min, info.max + 1, size=(2000, 37)).astype(dtype)
     partitions = [_partition(2000, 300, 12), _partition(300, 40, 13), _partition(40, 9, 14)]
-    reduced = data
+    reduced = data.astype(np.float64)
     data_map = None
     for partition in partitions:
         normalized = normalize(_indicator(partition), axis=0, norm="l2")
@@ -290,6 +290,47 @@ def test_composed_data_map_matches_level_by_level_reduction(dtype):
         lp.reduce_data(scipy.sparse.csr_matrix(data.astype(np.float64)), data_map, 9),
         reduced, rtol=1e-10, atol=1e-10,
     )
+
+
+@pytest.mark.parametrize("dtype", [np.float16, np.dtype("f4").newbyteorder("S")])
+def test_reduce_unsupported_dtype_in_batches(monkeypatch, dtype):
+    data = np.arange(11 * 8).reshape(11, 8).astype(dtype)[:, ::2]
+    data.flags.writeable = False
+    parts = np.arange(len(data)) % 3
+    weights = np.linspace(0.1, 1, len(data))
+    # Four rows per batch with repeated parts and a short final batch.
+    monkeypatch.setattr(lp, "_PART_SUM_SCRATCH", 4 * data.shape[1] * 8)
+    expected = np.zeros((3, data.shape[1]))
+    np.add.at(expected, parts, data.astype(np.float64) * weights[:, None])
+    result = lp.reduce_data(data, (parts, weights), len(expected))
+    np.testing.assert_allclose(result, expected, rtol=1e-12)
+
+
+def test_float16_fit_on_class_sorted_data():
+    data, classes = make_blobs(4096, n_features=16, centers=8, random_state=11)
+    data = data[np.argsort(classes)].astype(np.float16)
+    model = EVoC(random_state=23, n_epochs=20)
+    labels = model.fit_predict(data)
+    assert labels.shape == (len(data),)
+    assert np.unique(labels[labels >= 0]).size > 1
+    np.testing.assert_array_equal(model.fit_predict(data), labels)
+
+
+def test_seeded_coarse_ties_across_threads():
+    graph = _knn_like_graph(2000, 15, 12, integer_weights=True)
+    previous = numba.get_num_threads()
+    results = []
+    try:
+        for threads in (1, previous):
+            numba.set_num_threads(threads)
+            results.append(lp.label_prop_loop(
+                graph.indptr, graph.indices, graph.data,
+                np.full(graph.shape[0], -1, dtype=np.int64),
+                np.random.RandomState(19), approx_n_parts=100, random_ties=True,
+            ))
+    finally:
+        numba.set_num_threads(previous)
+    np.testing.assert_array_equal(*results)
 
 
 def test_weighted_part_sums_independent_of_chunks():

@@ -175,8 +175,8 @@ def label_prop_iteration_share(
 
     Equal vote totals go to the label met last among the node's edges, or
     with ``random_ties`` to one of the tied labels uniformly at random
-    (seeded per node from ``rng_state`` and a hash of the node), which does
-    not depend on the order of the node's edges."""
+    (seeded per node from ``rng_state`` and a hash of the node). Reordering
+    edges may change which label wins for a given seed."""
     if scratch is None:
         scratch = label_prop_scratch(indptr, labels, data.dtype)
     if out is None:
@@ -600,6 +600,21 @@ def reduce_data(data, data_map, n_nodes):
         )
         return np.asarray((reducer @ data).todense())
     data = np.asarray(data)
+    # Numba cannot lower float16 arrays or non-native byte orders. Weight
+    # these rows in bounded batches instead of promoting the entire input.
+    if not data.dtype.isnative or (
+        data.dtype.kind == "f" and data.dtype.itemsize not in (4, 8)
+    ):
+        result = np.zeros((n_nodes, data.shape[1]), dtype=np.float64)
+        row_bytes = result.itemsize * max(data.shape[1], 1)
+        batch_size = max(1, _PART_SUM_SCRATCH // row_bytes)
+        for start in range(0, data.shape[0], batch_size):
+            rows = slice(start, start + batch_size)
+            weighted = np.multiply(data[rows], row_weights[rows, None], dtype=np.float64)
+            np.add.at(result, row_parts[rows], weighted)
+            del weighted
+        return result
+
     partial_bytes = 8 * n_nodes * max(data.shape[1], 1)
     max_chunks = min(_PART_SUM_CHUNKS, max(data.shape[0], 1))
     n_chunks = int(np.clip(_PART_SUM_SCRATCH // partial_bytes, 1, max_chunks))
@@ -746,6 +761,8 @@ def label_propagation_init(
             )
 
     labels = np.full(graph.shape[0], -1, dtype=np.int64)
+    # Coarse weights clip at 1 and often tie. Sorted CSR rows would
+    # otherwise favor higher-index neighbors on every tied vote.
     partition = label_prop_loop(
         graph.indptr,
         graph.indices,
