@@ -263,6 +263,9 @@ def build_graph_and_init(X, random_state, params, stage=_null_stage):
             random_state=random_state,
             data=X,
             n_label_prop_iter=p["n_label_prop_iter"],
+            **filter_kwargs(
+                label_propagation_init, dict(symmetric_graph=p["symmetrize_graph"])
+            ),
         )
     return dict(
         nn_inds=nn_inds,

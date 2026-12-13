@@ -34,9 +34,15 @@ from scipy.sparse import csr_matrix, diags
 from sklearn.preprocessing import normalize
 from sklearn.utils.extmath import randomized_svd, svd_flip
 
-from ._numba_flags import FASTMATH_FLAGS
-from .common_nndescent import tau_rand, tau_rand_int
-from .label_propagation import label_outliers, remap_labels
+from .common_nndescent import tau_rand_int
+from .label_propagation import (
+    _group_rows_by_label,
+    coarse_graph,
+    label_outliers,
+    label_prop_iteration_share,
+    label_prop_scratch,
+    remap_labels,
+)
 from .node_embedding import _umap_adam_alpha_schedule, node_embedding
 
 INT32_MIN = np.iinfo(np.int32).min + 1
@@ -279,99 +285,6 @@ def anchor_reference(data, n_components, sample_size, random_state):
 
 
 # -------------------------------------------------------- label propagation
-_LABEL_PROP_CHUNKS = 64
-
-
-@numba.njit(inline="always")
-def _gather_votes(
-    indptr, indices, data, labels, row, label_min, slot_of_label, vote_labels, vote_sums
-):
-    """Collect (label, total weight) for ``row`` in first-appearance order."""
-    n_votes = 0
-    for k in range(indptr[row], indptr[row + 1]):
-        label = labels[indices[k]]
-        slot = slot_of_label[label - label_min]
-        if slot < 0:
-            slot_of_label[label - label_min] = n_votes
-            vote_labels[n_votes] = label
-            vote_sums[n_votes] = data[k]
-            n_votes += 1
-        else:
-            vote_sums[slot] += data[k]
-    for v in range(n_votes):
-        slot_of_label[vote_labels[v] - label_min] = -1
-    return n_votes
-
-
-@numba.njit(inline="always")
-def _vote_scratch(indptr, labels):
-    max_degree = 0
-    for row in range(indptr.shape[0] - 1):
-        max_degree = max(max_degree, indptr[row + 1] - indptr[row])
-    label_min = min(labels.min(), -1)
-    n_slots = labels.max() - label_min + 1
-    return max_degree, label_min, n_slots
-
-
-@numba.njit(fastmath=FASTMATH_FLAGS, parallel=True, cache=True)
-def label_prop_iteration_share(indptr, indices, data, labels, rng_state, share, absolute):
-    """One round of label propagation for the unlabelled nodes.
-
-    A node joins the label whose neighbours hold the largest total weight if
-    that exceeds ``absolute`` (UMAP's rule on the fuzzy graph, with
-    ``absolute=1``) or, with ``absolute < 0``, ``share`` of the node's total
-    edge weight (for transition-weighted coarse graphs, whose weights are
-    normalised per part). Votes are gathered in a per-thread slot table
-    rather than a dict per node (UMAP 7c9a592)."""
-    n_rows = indptr.shape[0] - 1
-    result = labels.copy()
-    if n_rows == 0:
-        return result
-    max_degree, label_min, n_slots = _vote_scratch(indptr, labels)
-    n_chunks = min(n_rows, _LABEL_PROP_CHUNKS)
-    chunk_size = (n_rows + n_chunks - 1) // n_chunks
-    for chunk in numba.prange(n_chunks):
-        slot_of_label = np.full(n_slots, -1, dtype=np.int64)
-        vote_labels = np.empty(max(max_degree, 1), dtype=labels.dtype)
-        vote_sums = np.empty(max(max_degree, 1), dtype=data.dtype)
-        local_rng_state = np.empty_like(rng_state)
-        for i in range(chunk * chunk_size, min((chunk + 1) * chunk_size, n_rows)):
-            current_l = labels[i]
-            if current_l >= 0:
-                continue
-            n_votes = _gather_votes(
-                indptr, indices, data, labels, i, label_min,
-                slot_of_label, vote_labels, vote_sums,
-            )
-            if absolute >= 0.0:
-                max_vote = absolute
-            else:
-                total = 0.0
-                for k in range(indptr[i], indptr[i + 1]):
-                    total += data[k]
-                max_vote = share * total
-            have_state = False
-            tie_count = 1
-            for v in range(n_votes):
-                l = vote_labels[v]
-                if l == -1:
-                    continue
-                elif vote_sums[v] > max_vote:
-                    max_vote = vote_sums[v]
-                    result[i] = l
-                    tie_count = 1
-                elif vote_sums[v] == max_vote:
-                    tie_count += 1
-                    if current_l == -1:
-                        result[i] = l
-                    else:
-                        if not have_state:
-                            for s in range(rng_state.shape[0]):
-                                local_rng_state[s] = rng_state[s] + i
-                            have_state = True
-                        if tau_rand(local_rng_state) < 1.0 / tie_count:
-                            result[i] = l
-    return result
 
 
 @numba.njit(cache=True)
@@ -392,101 +305,6 @@ def initialize_labels_from_hubs(labels, n_parts, degrees):
 
 
 # --------------------------------------------------------- coarse graphs
-@numba.njit(cache=True)
-def _group_rows_by_label(labels, n_labels):
-    label_indptr = np.zeros(n_labels + 1, dtype=np.int64)
-    for row in range(labels.shape[0]):
-        label_indptr[labels[row] + 1] += 1
-    for label in range(n_labels):
-        label_indptr[label + 1] += label_indptr[label]
-    next_position = label_indptr[:-1].copy()
-    rows = np.empty(labels.shape[0], dtype=np.int64)
-    for row in range(labels.shape[0]):
-        label = labels[row]
-        rows[next_position[label]] = row
-        next_position[label] += 1
-    return label_indptr, rows
-
-
-_COARSE_SUM_CHUNKS = 48
-
-
-@numba.njit(parallel=True, cache=True)
-def _sum_by_label_pairs(indptr, indices, weights, labels, label_indptr, rows, fuzzy):
-    """Sorted CSR of the coarse graph between parts P and Q: the sum of the
-    weights w_ij over i in P, j in Q, or with ``fuzzy`` their fuzzy union
-    1 - prod(1 - w_ij)."""
-    n_labels = label_indptr.shape[0] - 1
-    n_chunks = max(1, min(n_labels, _COARSE_SUM_CHUNKS))
-    chunk_size = (n_labels + n_chunks - 1) // n_chunks
-
-    counts = np.zeros(n_labels, dtype=np.int64)
-    for chunk in numba.prange(n_chunks):
-        seen = np.full(n_labels, -1, dtype=np.int64)
-        for label in range(chunk * chunk_size, min((chunk + 1) * chunk_size, n_labels)):
-            count = 0
-            for member in range(label_indptr[label], label_indptr[label + 1]):
-                row = rows[member]
-                for edge in range(indptr[row], indptr[row + 1]):
-                    target = labels[indices[edge]]
-                    if seen[target] != label:
-                        seen[target] = label
-                        count += 1
-            counts[label] = count
-
-    coarse_indptr = np.zeros(n_labels + 1, dtype=np.int64)
-    max_count = 0
-    for label in range(n_labels):
-        coarse_indptr[label + 1] = coarse_indptr[label] + counts[label]
-        max_count = max(max_count, counts[label])
-    coarse_indices = np.empty(coarse_indptr[-1], dtype=np.int32)
-    coarse_data = np.empty(coarse_indptr[-1], dtype=np.float64)
-
-    for chunk in numba.prange(n_chunks):
-        seen = np.full(n_labels, -1, dtype=np.int64)
-        sums = np.zeros(n_labels, dtype=np.float64)
-        touched = np.empty(max(max_count, 1), dtype=np.int64)
-        for label in range(chunk * chunk_size, min((chunk + 1) * chunk_size, n_labels)):
-            n_touched = 0
-            for member in range(label_indptr[label], label_indptr[label + 1]):
-                row = rows[member]
-                for edge in range(indptr[row], indptr[row + 1]):
-                    target = labels[indices[edge]]
-                    weight = np.float64(weights[edge])
-                    if fuzzy:
-                        weight = np.log1p(-min(max(weight, 0.0), 1.0 - 1e-16))
-                    if seen[target] != label:
-                        seen[target] = label
-                        touched[n_touched] = target
-                        n_touched += 1
-                        sums[target] = weight
-                    else:
-                        sums[target] += weight
-            targets = np.sort(touched[:n_touched])
-            output = coarse_indptr[label]
-            for k in range(n_touched):
-                coarse_indices[output + k] = targets[k]
-                value = sums[targets[k]]
-                if fuzzy:
-                    value = 1.0 - np.exp(value)
-                coarse_data[output + k] = value
-    return coarse_indptr, coarse_indices, coarse_data
-
-
-def coarse_graph(graph, labels, fuzzy=False):
-    """Sum (or fuzzy union) of edge weights between the parts in ``labels``."""
-    graph = graph.tocsr()
-    n_parts = int(labels.max()) + 1
-    label_indptr, rows = _group_rows_by_label(labels.astype(np.int64), n_parts)
-    indptr, indices, data = _sum_by_label_pairs(
-        graph.indptr, graph.indices, graph.data, labels.astype(np.int64),
-        label_indptr, rows, fuzzy,
-    )
-    result = csr_matrix((data, indices, indptr), shape=(n_parts, n_parts))
-    if fuzzy:
-        result.eliminate_zeros()
-        result = result.astype(np.float32)
-    return result
 
 
 @numba.njit(parallel=True, cache=True)
@@ -611,17 +429,47 @@ def procrustes_align(e1, e2):
     return (u @ vh).astype(e1.dtype)
 
 
-@numba.njit(cache=True)
+@numba.njit(parallel=True, cache=True)
 def _rotate(result, rotation):
     """``result @ rotation`` without BLAS."""
     out = np.empty((result.shape[0], rotation.shape[1]), dtype=np.float32)
-    for i in range(result.shape[0]):
+    for i in numba.prange(result.shape[0]):
         for j in range(rotation.shape[1]):
             value = 0.0
             for k in range(rotation.shape[0]):
                 value += result[i, k] * rotation[k, j]
             out[i, j] = value
     return out
+
+
+@numba.njit(parallel=True, cache=True)
+def _part_means(labels, data, n_parts):
+    """Mean of the rows of ``data`` in each part of ``labels`` (float64 sums in
+    row order, as ``np.add.at``, then float32) for the parts with rows, and
+    the mask of those parts."""
+    label_indptr, rows = _group_rows_by_label(labels, n_parts)
+    n_features = data.shape[1]
+    nonempty = np.empty(n_parts, dtype=np.bool_)
+    compact = np.empty(n_parts, dtype=np.int64)
+    n_nonempty = 0
+    for part in range(n_parts):
+        compact[part] = n_nonempty
+        nonempty[part] = label_indptr[part + 1] > label_indptr[part]
+        if nonempty[part]:
+            n_nonempty += 1
+    means = np.empty((n_nonempty, n_features), dtype=np.float32)
+    for part in numba.prange(n_parts):
+        start = label_indptr[part]
+        end = label_indptr[part + 1]
+        if end == start:
+            continue
+        count = end - start
+        for feature in range(n_features):
+            total = 0.0
+            for member in range(start, end):
+                total += np.float64(data[rows[member], feature])
+            means[compact[part], feature] = np.float32(total / count)
+    return means, nonempty
 
 
 def _fill_unsampled(graph, data, subset_mask):
@@ -721,11 +569,13 @@ def _recursive_level(
     )
     absolute = -1.0 if on_transition_weights else 1.0
     previous_unlabelled = np.sum(labels < 0)
+    scratch = label_prop_scratch(graph.indptr, labels, graph.data.dtype)
+    spare = np.empty_like(labels)
     for i in range(options["n_iter"]):
-        labels = label_prop_iteration_share(
+        labels, spare = label_prop_iteration_share(
             graph.indptr, graph.indices, graph.data, labels, rng_state,
-            options["label_propagation_share"], absolute,
-        )
+            options["label_propagation_share"], absolute, scratch, spare,
+        ), labels
         if i % 5 == 0:
             unlabelled = np.sum(labels < 0)
             if unlabelled == 0 or unlabelled == previous_unlabelled:
@@ -745,19 +595,10 @@ def _recursive_level(
         edges.eliminate_zeros()
 
     # Average the anchor coordinates of the sampled members of each part
-    if not np.all(subset_mask):
-        sampled_labels = labels[subset_mask]
-        counts = np.bincount(sampled_labels, minlength=n_parts)
-        reduced_subset_mask = counts > 0
-        sums = np.zeros((n_parts, data.shape[1]), dtype=np.float64)
-        np.add.at(sums, sampled_labels, data)
-        reduced_data = (sums[reduced_subset_mask] / counts[reduced_subset_mask, None]).astype(np.float32)
-    else:
-        counts = np.bincount(labels, minlength=n_parts)
-        sums = np.zeros((n_parts, data.shape[1]), dtype=np.float64)
-        np.add.at(sums, labels, data)
-        reduced_data = (sums / counts[:, None]).astype(np.float32)
-        reduced_subset_mask = np.ones(n_parts, dtype=np.bool_)
+    sampled_labels = labels if np.all(subset_mask) else labels[subset_mask]
+    reduced_data, reduced_subset_mask = _part_means(
+        sampled_labels.astype(np.int64, copy=False), data, n_parts
+    )
 
     reduced_init = _recursive_level(
         edges,

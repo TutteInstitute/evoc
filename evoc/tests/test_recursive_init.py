@@ -226,6 +226,54 @@ def test_label_prop_share_rule():
     assert share[1] in (0, 1)
 
 
+@pytest.mark.parametrize("absolute", [1.0, -1.0])
+def test_label_prop_reused_scratch_matches_fresh(absolute):
+    # A run reusing one scratch and ping-ponging two label arrays gives the
+    # same labels as fresh allocations every round
+    graph = _random_symmetric_graph(500, 0.02, 3)
+    labels = np.full(500, -1, dtype=np.int32)
+    labels[np.random.RandomState(4).choice(500, 40, replace=False)] = np.arange(40)
+    rng_state = np.array([5, 6, 7], dtype=np.int64)
+    fresh = labels.copy()
+    reused = labels.copy()
+    scratch = ri.label_prop_scratch(graph.indptr, labels, graph.data.dtype)
+    assert scratch[0].dtype == np.int32 and scratch[0].shape[0] == 64
+    spare = np.empty_like(labels)
+    for _ in range(6):
+        fresh = ri.label_prop_iteration_share(
+            graph.indptr, graph.indices, graph.data, fresh, rng_state, 0.1, absolute
+        )
+        reused, spare = ri.label_prop_iteration_share(
+            graph.indptr, graph.indices, graph.data, reused, rng_state, 0.1,
+            absolute, scratch, spare,
+        ), reused
+        np.testing.assert_array_equal(reused, fresh)
+    assert np.all(scratch[0] == -1)
+
+
+def test_part_means_match_add_at():
+    rng = np.random.RandomState(0)
+    labels = rng.randint(0, 30, 2000)
+    labels[labels == 7] = 8  # an empty part
+    data = rng.normal(size=(2000, 5)).astype(np.float32)
+    means, nonempty = ri._part_means(labels.astype(np.int64), data, 30)
+    counts = np.bincount(labels, minlength=30)
+    sums = np.zeros((30, 5))
+    np.add.at(sums, labels, data)
+    np.testing.assert_array_equal(nonempty, counts > 0)
+    np.testing.assert_array_equal(
+        means, (sums[counts > 0] / counts[counts > 0, None]).astype(np.float32)
+    )
+
+
+def test_rotate_matches_matmul():
+    rng = np.random.RandomState(0)
+    result = rng.normal(size=(1000, 4)).astype(np.float32)
+    rotation = rng.normal(size=(4, 4)).astype(np.float32)
+    expected = (result.astype(np.float64) @ rotation.astype(np.float64)).astype(np.float32)
+    np.testing.assert_allclose(ri._rotate(result, rotation), expected, rtol=1e-6, atol=1e-6)
+
+
 def test_coarse_graph_sums_weights_between_parts():
     graph = _path_graph(4)
     summed = ri.coarse_graph(graph, np.array([0, 0, 1, 1]))
