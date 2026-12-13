@@ -397,6 +397,14 @@ def evoc_clusters(
     n_neighbors : int, default=15
         The number of neighbors to use in the nearest neighbor graph construction.
 
+    progressive_build : {"auto", True, False}, default="auto"
+        Control progressive graph construction for float embeddings. "auto"
+        uses 8-bit codes for eligible wide inputs. True also enables them
+        for narrower inputs. False uses the plain float build and avoids
+        the extra code arrays and wider heaps. This also applies when
+        building a graph among new samples during an update. Integer and
+        binary inputs are unaffected. See ``knn_graph`` for details.
+
     min_samples : int, default=5
         The minimum number of samples to use in the density estimation when
         performing density based clustering on the node embedding.
@@ -448,14 +456,6 @@ def evoc_clusters(
     n_label_prop_iter : int, default=20
         The number of iterations to use in the label propagation algorithm when
         initializing the node embedding.
-
-    progressive_build : {"auto", True, False}, default="auto"
-        Control progressive graph construction for float embeddings. "auto"
-        uses 8-bit codes for eligible wide inputs. True also enables them
-        for narrower inputs. False uses the plain float build and avoids
-        the extra code arrays and wider heaps. This also applies when
-        building a graph among new samples during an update. Integer and
-        binary inputs are unaffected. See ``knn_graph`` for details.
 
     prediction_data : bool, default=False
         Whether to also return the extra information (a
@@ -653,6 +653,14 @@ class EVoC(BaseEstimator, ClusterMixin):
     n_neighbors : int, default=15
         The number of neighbors to use in the nearest neighbor graph construction.
 
+    progressive_build : {"auto", True, False}, default="auto"
+        Control progressive graph construction for float embeddings. "auto"
+        uses 8-bit codes for eligible wide inputs. True also enables them
+        for narrower inputs. False uses the plain float build and avoids
+        the extra code arrays and wider heaps. This also applies when
+        building a graph among new samples during an update. Integer and
+        binary inputs are unaffected. See ``knn_graph`` for details.
+
     min_samples : int, default=5
         The minimum number of samples to use in the density estimation when
         performing density based clustering on the node embedding.
@@ -698,14 +706,6 @@ class EVoC(BaseEstimator, ClusterMixin):
         initializing the node embedding. This parameter controls how many steps
         the label propagation process takes to converge when node_embedding_init
         is set to 'label_prop'.
-
-    progressive_build : {"auto", True, False}, default="auto"
-        Control progressive graph construction for float embeddings. "auto"
-        uses 8-bit codes for eligible wide inputs. True also enables them
-        for narrower inputs. False uses the plain float build and avoids
-        the extra code arrays and wider heaps. This also applies when
-        building a graph among new samples during an update. Integer and
-        binary inputs are unaffected. See ``knn_graph`` for details.
 
     prediction_data : bool, default=False
         Whether to keep the extra information needed to assign new data to
