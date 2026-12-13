@@ -1,5 +1,8 @@
 import numpy as np
 import pytest
+from sklearn.base import clone
+
+from evoc import EVoC, evoc_clusters
 
 import evoc.knn_graph as kg
 import evoc.progressive_build as pb
@@ -90,6 +93,41 @@ def test_progressive_build_auto_selection(monkeypatch):
     assert calls == [wide.shape]
     knn_graph(narrow, n_neighbors=10, random_state=0, progressive_build=True)
     assert calls == [wide.shape, narrow.shape]
+
+
+@pytest.mark.parametrize("option", ["auto", True, False])
+def test_estimator_progressive_build(monkeypatch, option):
+    # Exercise both public entry points without running the layout three times.
+    class GraphRequested(Exception):
+        pass
+
+    def record(data, **kwargs):
+        assert kwargs["progressive_build"] == option
+        raise GraphRequested
+
+    monkeypatch.setattr("evoc.clustering.knn_graph", record)
+    model = clone(EVoC(progressive_build=option))
+    assert model.get_params()["progressive_build"] == option
+    data = _clustered(200, 64)
+    with pytest.raises(GraphRequested):
+        model.fit(data)
+    with pytest.raises(GraphRequested):
+        evoc_clusters(data, progressive_build=option)
+
+
+def test_plain_build_on_fit_and_update(monkeypatch):
+    def fail(*args, **kwargs):
+        raise AssertionError("progressive graph build requested")
+
+    monkeypatch.setattr(kg, "nn_descent_float_progressive", fail)
+    monkeypatch.setattr(kg, "sq8_build_codes", fail)
+    data = _clustered(1200, 640)
+    model = EVoC(
+        progressive_build=False, prediction_data=True, random_state=1, n_epochs=10
+    ).fit(data[:1000])
+    assert model.prediction_data_.params["progressive_build"] is False
+    model.update(data[1000:], random_state=1)
+    assert model.nn_inds_.shape == (1200, model.n_neighbors)
 
 
 def test_progressive_build_validation():

@@ -106,6 +106,15 @@ These parameters provide more fine-grained control over the algorithm and are ty
 **random_state** : int, optional
    Random seed for reproducible results. When specified, enables deterministic mode.
 
+**progressive_build** : "auto", True or False, default="auto"
+   For wide float embeddings, "auto" can use 8-bit codes to find candidates
+   before rescoring with exact distances. The codes cost about two bytes per
+   feature per sample, plus larger neighbor heaps. Set
+   ``EVoC(progressive_build=False)`` to avoid this extra memory on fit and
+   when finding neighbors among new samples in an update. True also enables
+   the progressive build on eligible narrower inputs. This option has no
+   effect on int8 or uint8 embeddings.
+
 **prediction_data** : bool, default=False
    Whether to keep the extra information needed to predict clusters for new data and to update the model 
    (see `Predicting and Updating`_). This uses roughly as much extra memory as the training data.

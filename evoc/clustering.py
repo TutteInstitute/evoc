@@ -350,6 +350,7 @@ def evoc_clusters(
     max_layers=10,
     n_label_prop_iter=20,
     prediction_data=False,
+    progressive_build="auto",
 ):
     """Cluster data using the EVoC algorithm.
 
@@ -448,6 +449,14 @@ def evoc_clusters(
         The number of iterations to use in the label propagation algorithm when
         initializing the node embedding.
 
+    progressive_build : {"auto", True, False}, default="auto"
+        Control progressive graph construction for float embeddings. "auto"
+        uses 8-bit codes for eligible wide inputs. True also enables them
+        for narrower inputs. False uses the plain float build and avoids
+        the extra code arrays and wider heaps. This also applies when
+        building a graph among new samples during an update. Integer and
+        binary inputs are unaffected. See ``knn_graph`` for details.
+
     prediction_data : bool, default=False
         Whether to also return the extra information (a
         :class:`evoc.prediction.PredictionData`) needed to assign new data to
@@ -487,7 +496,10 @@ def evoc_clusters(
         random_state = np.random.RandomState()
 
     nn_inds, nn_dists = knn_graph(
-        data, n_neighbors=n_neighbors, random_state=random_state
+        data,
+        n_neighbors=n_neighbors,
+        random_state=random_state,
+        progressive_build=progressive_build,
     )
     if prediction_data:
         graph, sigmas, rhos = neighbor_graph_matrix(
@@ -577,6 +589,7 @@ def evoc_clusters(
                 core_distances=core_distances,
                 params=dict(
                     n_neighbors=n_neighbors,
+                    progressive_build=progressive_build,
                     neighbor_scale=neighbor_scale,
                     symmetrize_graph=symmetrize_graph,
                     n_components=n_embedding_components,
@@ -686,6 +699,14 @@ class EVoC(BaseEstimator, ClusterMixin):
         the label propagation process takes to converge when node_embedding_init
         is set to 'label_prop'.
 
+    progressive_build : {"auto", True, False}, default="auto"
+        Control progressive graph construction for float embeddings. "auto"
+        uses 8-bit codes for eligible wide inputs. True also enables them
+        for narrower inputs. False uses the plain float build and avoids
+        the extra code arrays and wider heaps. This also applies when
+        building a graph among new samples during an update. Integer and
+        binary inputs are unaffected. See ``knn_graph`` for details.
+
     prediction_data : bool, default=False
         Whether to keep the extra information needed to assign new data to
         clusters with ``predict`` and to update the model with ``update``. This
@@ -744,6 +765,9 @@ class EVoC(BaseEstimator, ClusterMixin):
         not relabeled).
     """
 
+    # Fallback for estimators pickled before the option was exposed.
+    progressive_build = "auto"
+
     def __init__(
         self,
         noise_level: float = 0.5,
@@ -762,8 +786,10 @@ class EVoC(BaseEstimator, ClusterMixin):
         max_layers: int = 10,
         n_label_prop_iter=20,
         prediction_data: bool = False,
+        progressive_build: str | bool = "auto",
     ) -> None:
         self.n_neighbors = n_neighbors
+        self.progressive_build = progressive_build
         self.noise_level = noise_level
         self.base_min_cluster_size = base_min_cluster_size
         self.base_n_clusters = base_n_clusters
@@ -818,6 +844,7 @@ class EVoC(BaseEstimator, ClusterMixin):
         results = evoc_clusters(
             X,
             n_neighbors=self.n_neighbors,
+            progressive_build=self.progressive_build,
             noise_level=self.noise_level,
             base_min_cluster_size=self.base_min_cluster_size,
             base_n_clusters=self.base_n_clusters,
@@ -1468,6 +1495,7 @@ class EVoC(BaseEstimator, ClusterMixin):
             rng,
             keep=keep,
             inv_norms=inv_norms if inv_norms.shape[0] else None,
+            progressive_build=params.get("progressive_build", "auto"),
         )
         graph, sigmas, rhos = neighbor_graph_matrix(
             params["neighbor_scale"] * k,

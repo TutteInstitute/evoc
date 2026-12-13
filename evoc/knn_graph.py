@@ -414,6 +414,7 @@ def knn_graph(
 
     use_sorted_updates : bool, default=True
         If True, uses a more efficient sorted update strategy in NN-Descent.
+        A progressive build uses its own update strategy regardless of this flag.
 
     progressive_build : "auto", True or False, default="auto"
         For float data, run the RP-tree leaf join and the first NN-Descent
@@ -431,9 +432,10 @@ def knn_graph(
         For float data, decide the RP-tree split sides on the same SQ8 codes
         (splits are still chosen in float space; see ``evoc.sq8_trees``).
         "auto" does so whenever the build is progressive, which reuses the
-        codes. With ``tree_codes=False`` and a progressive build allowed
-        (``progressive_build`` not False), data with 1024+ features instead
-        builds 1.5 times the trees on a random 128-dimensional projection.
+        codes. If the forest does not use codes (including when SQ8 is
+        ineligible) and ``progressive_build`` is not False, float data with
+        1024+ features builds 1.5 times the trees on a random 128-dimensional
+        projection instead.
 
     Returns
     -------
@@ -465,7 +467,9 @@ def knn_graph(
         _input_dtype = np.float32
         _bit_trees = False
 
-    if progressive_build not in ("auto", True, False):
+    if isinstance(progressive_build, np.bool_):
+        progressive_build = bool(progressive_build)
+    if not isinstance(progressive_build, bool) and progressive_build != "auto":
         raise ValueError(
             f"progressive_build must be 'auto', True or False, got {progressive_build!r}"
         )
