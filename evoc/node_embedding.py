@@ -1447,6 +1447,9 @@ def node_embedding(
         step (beta1 0.9, beta2 0.99, epsilon 1e-4) with the learning rate
         schedule ``adam_alpha_schedule``. 'momentum' and 'adam' give the same
         result with any number of threads. None follows ``reproducible_flag``.
+        Adam uses a fixed-point edge schedule and a per-source negative
+        sampling sequence. A fixed seed can therefore give a different
+        layout than in earlier versions, even with lookup tables disabled.
 
     gradient_cap : {'clip', 'tanh'}, default='clip'
         How the repulsive gradient is bounded. 'clip' skips pairs closer than
