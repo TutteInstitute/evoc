@@ -171,7 +171,8 @@ def binary_search_for_n_clusters(
     Returns ``(labels, strengths)``, plus the condensed tree and the selected
     cluster ids (leaves) if ``return_tree`` is True.
     """
-    numba_tree = build_kdtree(np.ascontiguousarray(data, dtype=np.float32))
+    # The compiled tree signature requires a writable buffer even for queries.
+    numba_tree = build_kdtree(np.require(data, dtype=np.float32, requirements=["C", "W"]))
     mst_left, mst_right, mst_weights, _ = boruvka_mst(
         numba_tree, min_samples=min_samples
     )

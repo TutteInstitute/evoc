@@ -476,8 +476,8 @@ def boruvka_mst_edges(tree, min_samples=10):
         )
         n_new = new_edges.shape[0]
         if n_new == 0:
-            # Cannot happen for a valid tree; never loop forever.
-            break
+            # Linkage assumes a spanning tree. A partial forest is invalid.
+            raise RuntimeError("Boruvka failed to connect all components")
         sources[n_edges : n_edges + n_new] = new_edges[:, 0]
         targets[n_edges : n_edges + n_new] = new_edges[:, 1]
         weights[n_edges : n_edges + n_new] = new_weights

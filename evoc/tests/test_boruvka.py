@@ -18,6 +18,7 @@ from evoc.boruvka import (
     initialize_boruvka_from_knn,
     parallel_boruvka,
     boruvka_mst,
+    boruvka_mst_edges,
     component_aware_query_recursion,
 )
 from evoc.numba_kdtree import build_kdtree
@@ -647,8 +648,19 @@ class TestDeterministicMST:
         keys = list(zip(weights.tolist(), left.tolist(), right.tolist()))
         assert keys == sorted(keys)
 
+    def test_incomplete_tree_rejected(self, monkeypatch):
+        # The first round connects the two pairs. Simulate a stalled next round.
+        tree = build_kdtree(np.array([[0], [1], [10], [11]], dtype=np.float32))
+        monkeypatch.setattr(
+            "evoc.boruvka.merge_components",
+            lambda *args: (np.empty((0, 2), dtype=np.int32), np.empty(0)),
+        )
+        with pytest.raises(RuntimeError, match="connect all components"):
+            boruvka_mst_edges.py_func(tree, min_samples=1)
+
     @pytest.mark.parametrize("min_samples", [1, 5])
-    def test_same_tree_for_any_thread_count(self, min_samples):
+    @pytest.mark.parametrize("continuous", [False, True])
+    def test_same_tree_for_any_thread_count(self, min_samples, continuous):
         rng = np.random.default_rng(1)
         data = np.vstack(
             [
@@ -656,11 +668,13 @@ class TestDeterministicMST:
                 rng.normal(0, 5, size=(3000, 3)).round(),
             ]
         ).astype(np.float32)
+        if continuous:
+            data += rng.normal(0, 0.01, size=data.shape).astype(np.float32)
         tree = build_kdtree(data)
         previous = numba.get_num_threads()
         results = []
         try:
-            for threads in sorted({1, 2, min(4, previous), previous}):
+            for threads in sorted({1, min(2, previous), min(4, previous), previous}):
                 numba.set_num_threads(threads)
                 for _ in range(2):
                     results.append(boruvka_mst(tree, min_samples=min_samples))

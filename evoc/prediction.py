@@ -107,7 +107,7 @@ def embedding_core_distances(embedding, min_samples, tree=None):
     The core distance of a training point is the Euclidean distance to its
     ``min_samples``-th nearest other point (0 if ``min_samples <= 1``).
     """
-    embedding = np.ascontiguousarray(embedding, dtype=np.float32)
+    embedding = np.require(embedding, dtype=np.float32, requirements=["C", "W"])
     if min_samples <= 1:
         return np.zeros(embedding.shape[0], dtype=np.float32)
     if tree is None:

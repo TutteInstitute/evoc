@@ -220,7 +220,8 @@ def build_cluster_layers(
     persistence_scores = []
 
     effective_min_samples = min_cluster_size if min_samples is None else min_samples
-    numba_tree = build_kdtree(np.ascontiguousarray(data, dtype=np.float32))
+    # The compiled tree signature requires a writable buffer even for queries.
+    numba_tree = build_kdtree(np.require(data, dtype=np.float32, requirements=["C", "W"]))
     mst_left, mst_right, mst_weights, core_distances = boruvka_mst(
         numba_tree, min_samples=effective_min_samples
     )
