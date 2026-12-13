@@ -210,8 +210,6 @@ In such cases you will also likely want to fix a random seed to ensure reproduci
    )
 
 For larger datasets, you may want to reduce the number of neighbors and epochs to get a faster result, at the cost of some cluster quality.
-In that case not setting a random seed can also help a little, as it allows the clustering step to skip some of the overhead 
-of ensuring reproducibility.
 
 .. code-block:: python
 
