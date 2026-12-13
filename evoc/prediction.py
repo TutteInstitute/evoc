@@ -584,9 +584,17 @@ def refine_adam_alphas(n_epochs, initial_alpha, adam_alpha=1.0):
     return (initial_alpha / 0.1) * adam_alpha * (0.15 * (1.0 - frac) + 0.05)
 
 
-def layout_options(params):
-    """The fit's ``node_embedding_kwds`` (empty for default and older fits)."""
-    return dict(params.get("node_embedding_kwds") or {})
+def layout_options(params, *, refinement=False):
+    """Copy the fitted layout options for a full update or local refinement.
+
+    Models saved before the refinement policy was recorded follow their
+    fitted optimizer, including explicit Adam fits.
+    """
+    options = dict(params.get("node_embedding_kwds") or {})
+    if refinement and params.get("refinement_optimizer", "fit") == "sgd":
+        # refine_like_fit selects Adam only when explicitly requested.
+        options.pop("optimizer", None)
+    return options
 
 
 def refine_like_fit(

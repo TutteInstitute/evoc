@@ -52,6 +52,8 @@ from .prediction import (
 )
 from .search.kernels import prepare_data
 
+PERSISTENCE_WEIGHTINGS = ("distance", "uniform")
+
 # node_embedding options that evoc_clusters / EVoC pass through
 # ``node_embedding_kwds``; everything else node_embedding takes is set by the
 # pipeline itself.
@@ -68,6 +70,36 @@ NODE_EMBEDDING_OPTIONS = (
     "init_rescale",
     "init_scale_factor",
 )
+
+
+def layout_preset(name):
+    """Return fresh keyword arguments for ``EVoC`` or ``evoc_clusters``.
+
+    ``"legacy"`` reproduces the default layout and layer selection.
+    ``"quality"`` trades a longer Adam layout for stronger separation and
+    ranks layers independently of the embedding's scale. Compare the
+    resulting granularity on your data before adopting it.
+    """
+    if name == "legacy":
+        return dict(
+            n_epochs=50,
+            node_embedding_kwds=None,
+            persistence_weighting="distance",
+            refinement_optimizer="fit",
+        )
+    if name == "quality":
+        return dict(
+            n_epochs=200,
+            node_embedding_kwds=dict(
+                optimizer="adam",
+                gradient_cap="tanh",
+                repulsion_strength=4.0,
+                adam_alpha=2.0,
+            ),
+            persistence_weighting="uniform",
+            refinement_optimizer="sgd",
+        )
+    raise ValueError("layout preset should be 'legacy' or 'quality'")
 
 
 def check_node_embedding_kwds(node_embedding_kwds):
@@ -110,6 +142,7 @@ def build_cluster_layers(
     min_similarity_threshold=0.2,
     max_layers=10,
     return_tree=False,
+    persistence_weighting="distance",
 ):
     """Build hierarchical cluster layers from embedding data.
 
@@ -151,6 +184,15 @@ def build_cluster_layers(
         recording the condensed tree(s) and the clusters selected for each
         layer, and the core distances of the points in ``data``.
 
+    persistence_weighting : {'distance', 'uniform'}, default='distance'
+        How a cluster's lifetime over minimum cluster sizes is weighted when
+        layers are ranked by total persistence. 'distance' weights it by
+        ``exp(-d)``, with ``d`` the embedding distance at which the cluster
+        splits, which depends on the embedding's absolute scale: in spread-out
+        embeddings (e.g. from high repulsion strengths) coarse clusters split
+        at large distances and are down-weighted. 'uniform' uses the lifetime
+        in cluster sizes alone, which does not depend on the scale.
+
     Returns
     -------
     cluster_layers : list of array-like of shape (n_samples,)
@@ -171,6 +213,11 @@ def build_cluster_layers(
     core_distances : array of shape (n_samples,)
         Only returned if ``return_tree`` is True.
     """
+    if persistence_weighting not in PERSISTENCE_WEIGHTINGS:
+        raise ValueError(
+            f"persistence_weighting should be 'distance' or 'uniform', "
+            f"not {persistence_weighting!r}"
+        )
     n_samples = data.shape[0]
     min_cluster_size = base_min_cluster_size
     cluster_layers = []
@@ -225,6 +272,8 @@ def build_cluster_layers(
         births, deaths, parents, lambda_deaths = min_cluster_size_barcode(
             cluster_tree, n_samples, min_cluster_size
         )
+        if persistence_weighting == "uniform":
+            lambda_deaths = np.ones_like(lambda_deaths)
         sizes, total_persistence = compute_total_persistence(
             births, deaths, lambda_deaths
         )
@@ -309,6 +358,7 @@ def cluster_embedding(
     min_similarity_threshold=0.2,
     max_layers=10,
     return_tree=False,
+    persistence_weighting="distance",
 ):
     """Cluster a node embedding into layers, as ``evoc_clusters`` does.
 
@@ -357,6 +407,7 @@ def cluster_embedding(
         min_similarity_threshold=min_similarity_threshold,
         max_layers=max_layers,
         return_tree=return_tree,
+        persistence_weighting=persistence_weighting,
     )
     if return_tree:
         return layer_results
@@ -384,6 +435,8 @@ def evoc_clusters(
     n_label_prop_iter=20,
     prediction_data=False,
     node_embedding_kwds=None,
+    persistence_weighting="distance",
+    refinement_optimizer="fit",
 ):
     """Cluster data using the EVoC algorithm.
 
@@ -497,8 +550,21 @@ def evoc_clusters(
         ``negative_selection_range``, ``exclude_graph_neighbors``,
         ``negative_sample_scale``, ``negative_scale_adaptation_samples``,
         ``adam_alpha``, ``init_rescale`` and ``init_scale_factor``. They are
-        recorded in the prediction data, so ``predict`` and ``update`` refine
-        positions with the same optimizer and repulsion.
+        recorded in the prediction data for use during prediction and updates.
+
+    persistence_weighting : {'distance', 'uniform'}, default='distance'
+        How cluster layers are ranked: by persistence over minimum cluster
+        sizes weighted by ``exp(-d)`` of the embedding distance ``d`` at which
+        clusters split ('distance'), or by the persistence in cluster sizes
+        alone ('uniform'), which does not depend on the embedding's scale and
+        suits spread-out embeddings such as those from high
+        ``repulsion_strength`` layouts.
+
+    refinement_optimizer : {'fit', 'sgd'}, default='fit'
+        Use Adam for new positions after an Adam fit, or choose 'sgd' to
+        take plain gradient steps even after Adam. Both use the fitted
+        repulsion and cap. Full layout updates always use the fit optimizer.
+        See :func:`evoc.layout_preset` for coordinated settings.
 
     Returns
     -------
@@ -529,6 +595,8 @@ def evoc_clusters(
             f"node_embedding_init should be 'label_prop' or None, not {node_embedding_init!r}"
         )
 
+    if refinement_optimizer not in ("fit", "sgd"):
+        raise ValueError("refinement_optimizer should be 'fit' or 'sgd'")
     layout_kwds = check_node_embedding_kwds(node_embedding_kwds)
     if random_state is None:
         random_state = np.random.RandomState()
@@ -597,6 +665,7 @@ def evoc_clusters(
         min_similarity_threshold=min_similarity_threshold,
         max_layers=max_layers,
         return_tree=prediction_data,
+        persistence_weighting=persistence_weighting,
     )
 
     result = [
@@ -638,6 +707,8 @@ def evoc_clusters(
                     max_layers=max_layers,
                     reproducible_flag=reproducible_flag,
                     node_embedding_kwds=layout_kwds,
+                    persistence_weighting=persistence_weighting,
+                    refinement_optimizer=refinement_optimizer,
                 ),
             )
         )
@@ -746,8 +817,21 @@ class EVoC(BaseEstimator, ClusterMixin):
         Optional layout options for the node embedding (``optimizer``,
         ``gradient_cap``, ``repulsion_strength``, ``use_lookup_table``,
         ``negative_selection_range``, ``exclude_graph_neighbors``, ...); see
-        :func:`evoc_clusters`. None keeps the default layout. ``predict``,
-        ``embed`` and ``update`` follow the same options.
+        :func:`evoc_clusters`. None keeps the default layout.
+
+    persistence_weighting : {'distance', 'uniform'}, default='distance'
+        How cluster layers are ranked: by persistence over minimum cluster
+        sizes weighted by ``exp(-d)`` of the embedding distance ``d`` at which
+        clusters split ('distance'), or by the persistence in cluster sizes
+        alone ('uniform'), which does not depend on the embedding's scale and
+        suits spread-out embeddings such as those from high
+        ``repulsion_strength`` layouts.
+
+    refinement_optimizer : {'fit', 'sgd'}, default='fit'
+        Use Adam for new positions after an Adam fit, or choose 'sgd' to
+        take plain gradient steps even after Adam. Both use the fitted
+        repulsion and cap. Full layout updates always use the fit optimizer.
+        See :func:`evoc.layout_preset` for coordinated settings.
 
     Attributes
     ----------
@@ -819,6 +903,8 @@ class EVoC(BaseEstimator, ClusterMixin):
         n_label_prop_iter=20,
         prediction_data: bool = False,
         node_embedding_kwds: dict | None = None,
+        persistence_weighting: str = "distance",
+        refinement_optimizer: str = "fit",
     ) -> None:
         self.n_neighbors = n_neighbors
         self.noise_level = noise_level
@@ -837,6 +923,16 @@ class EVoC(BaseEstimator, ClusterMixin):
         self.n_label_prop_iter = n_label_prop_iter
         self.prediction_data = prediction_data
         self.node_embedding_kwds = node_embedding_kwds
+        self.persistence_weighting = persistence_weighting
+        self.refinement_optimizer = refinement_optimizer
+
+    def __setstate__(self, state):
+        # Older estimators lack these constructor attributes. Preserve
+        # their layout on refit and keep get_params / clone usable.
+        state.setdefault("node_embedding_kwds", None)
+        state.setdefault("persistence_weighting", "distance")
+        state.setdefault("refinement_optimizer", "fit")
+        super().__setstate__(state)
 
     def fit_predict(self, X, y=None, **fit_params):
         """Fit the model to the data and return the clustering labels.
@@ -894,6 +990,8 @@ class EVoC(BaseEstimator, ClusterMixin):
             n_label_prop_iter=self.n_label_prop_iter,
             prediction_data=self.prediction_data,
             node_embedding_kwds=self.node_embedding_kwds,
+            persistence_weighting=self.persistence_weighting,
+            refinement_optimizer=self.refinement_optimizer,
         )
         (
             self.cluster_layers_,
@@ -1322,7 +1420,7 @@ class EVoC(BaseEstimator, ClusterMixin):
                 float(pdata.params["noise_level"]),
                 1.0,
                 np.uint64(seed),
-                layout_options(pdata.params),
+                layout_options(pdata.params, refinement=True),
             )
         return positions
 
@@ -1436,9 +1534,9 @@ class EVoC(BaseEstimator, ClusterMixin):
         initial_alpha : float or None, default=None
             The initial learning rate for the optimization; defaults to 0.1 for
             ``optimize="new"`` and 0.01 for ``optimize="all"``. Lower values move
-            existing samples less. If the model was fit with
-            ``node_embedding_kwds={"optimizer": "adam"}``, the update uses Adam
-            with its learning rate scaled by ``initial_alpha / 0.1``.
+            existing samples less. Full updates of an Adam layout scale its
+            learning rate by ``initial_alpha / 0.1``. Updates of new positions
+            alone use the fitted ``refinement_optimizer`` policy.
 
         epsilon : float, default=0.2
             Controls the accuracy/speed trade-off of the search for new samples'
@@ -1573,7 +1671,7 @@ class EVoC(BaseEstimator, ClusterMixin):
                     float(params["noise_level"]),
                     1.0,
                     np.uint64(rng.randint(0, np.iinfo(np.int32).max)),
-                    layout_options(params),
+                    layout_options(params, refinement=True),
                 )
             else:
                 if n_epochs is None:
@@ -1610,6 +1708,9 @@ class EVoC(BaseEstimator, ClusterMixin):
                     min_similarity_threshold=params["min_similarity_threshold"],
                     max_layers=params["max_layers"],
                     return_tree=True,
+                    persistence_weighting=params.get(
+                        "persistence_weighting", "distance"
+                    ),
                 )
             )
             if relabel:
@@ -1646,7 +1747,7 @@ class EVoC(BaseEstimator, ClusterMixin):
                 float(params["noise_level"]),
                 1.0,
                 np.uint64(rng.randint(0, np.iinfo(np.int32).max)),
-                layout_options(params),
+                layout_options(params, refinement=True),
             )
             embedding = np.vstack([pdata.embedding, new_positions]).astype(
                 np.float32

@@ -5,7 +5,7 @@ import pytest
 from scipy.sparse import csr_matrix
 from sklearn.datasets import make_blobs
 
-from evoc import EVoC
+from evoc import EVoC, layout_preset
 from evoc.graph_construction import neighbor_graph_matrix
 from evoc.knn_graph import knn_graph
 from evoc.node_embedding import (
@@ -23,7 +23,7 @@ from evoc.node_embedding import (
     rescale_to_radius,
     resolve_negative_selection_range,
 )
-from evoc.prediction import refine_like_fit, refine_positions
+from evoc.prediction import layout_options, refine_like_fit, refine_positions
 
 N = 1500
 DIM = 5
@@ -320,6 +320,27 @@ def test_refine_like_fit_default_is_refine_positions(graph, init):
             with_threads(1, refine_like_fit, positions.copy(), *args, layout),
         )
 
+    # Only the explicit SGD policy changes Adam refinement. Full updates
+    # still need the original optimizer and the stored options stay intact.
+    params = {"node_embedding_kwds": {"optimizer": "adam"}}
+    adam = layout_options(params, refinement=True)
+    assert adam == {"optimizer": "adam"}
+    assert not np.array_equal(refine_like_fit(positions.copy(), *args, adam), expected)
+    params["refinement_optimizer"] = "sgd"
+    sgd = layout_options(params, refinement=True)
+    np.testing.assert_array_equal(refine_like_fit(positions.copy(), *args, sgd), expected)
+    assert layout_options(params) == adam
+
+
+@pytest.mark.parametrize("optimizer", ["legacy_hogwild", None, "momentum", "adam"])
+def test_optimizer_only_keeps_its_defaults(blobs, optimizer):
+    X, _ = blobs
+    kwds = {"optimizer": optimizer}
+    model = EVoC(node_embedding_kwds=kwds, prediction_data=True, n_epochs=10)
+    with_threads(1, model.fit, X[:600])
+    assert model.prediction_data_.params["node_embedding_kwds"] == kwds
+    assert np.isfinite(model.prediction_data_.embedding).all()
+
 
 def test_evoc_node_embedding_kwds(blobs):
     X, y = blobs
@@ -343,3 +364,51 @@ def test_evoc_rejects_unknown_node_embedding_kwds(blobs):
     X, _ = blobs
     with pytest.raises(ValueError, match="node_embedding_kwds"):
         EVoC(node_embedding_kwds={"n_epochs": 5}).fit(X[:300])
+
+
+def test_quality_preset(blobs):
+    X, _ = blobs
+    options = layout_preset("quality")
+    model = EVoC(random_state=0, prediction_data=True, **options).fit(X[:1200])
+    params = model.prediction_data_.params
+    assert params["n_epochs"] == 200
+    assert params["persistence_weighting"] == "uniform"
+    assert params["refinement_optimizer"] == "sgd"
+    assert params["node_embedding_kwds"] == dict(
+        optimizer="adam", gradient_cap="tanh", repulsion_strength=4.0, adam_alpha=2.0
+    )
+    options["node_embedding_kwds"]["repulsion_strength"] = 1.0
+    assert layout_preset("quality")["node_embedding_kwds"]["repulsion_strength"] == 4.0
+    assert layout_options(params, refinement=True) == dict(
+        gradient_cap="tanh", repulsion_strength=4.0, adam_alpha=2.0
+    )
+    assert np.isfinite(model.embed(X[1200:1300])).all()
+    model.update(X[1300:1400], n_epochs=5)
+    assert model.labels_.shape == (1300,)
+
+
+def test_legacy_preset_and_old_estimator(blobs):
+    import pickle
+    from sklearn.base import clone
+
+    X, _ = blobs
+    model = EVoC(random_state=0, prediction_data=True).fit(X[:1200])
+    expected = model.labels_.copy()
+    legacy = EVoC(random_state=0, prediction_data=True, **layout_preset("legacy"))
+    assert legacy.get_params() == model.get_params()
+    np.testing.assert_array_equal(legacy.fit_predict(X[:1200]), expected)
+    for key in ("persistence_weighting", "refinement_optimizer", "node_embedding_kwds"):
+        delattr(model, key)
+        del model.prediction_data_.params[key]
+    old = pickle.loads(pickle.dumps(model))
+    assert clone(old).get_params() == legacy.get_params()
+    old.update(X[1200:1300])
+    assert old.labels_.shape == (1300,)
+    np.testing.assert_array_equal(old.fit_predict(X[:1200]), expected)
+
+
+def test_unknown_layout_options(blobs):
+    with pytest.raises(ValueError, match="preset"):
+        layout_preset("missing")
+    with pytest.raises(ValueError, match="refinement_optimizer"):
+        EVoC(refinement_optimizer="missing").fit(blobs[0][:300])
