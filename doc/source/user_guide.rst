@@ -89,28 +89,42 @@ These parameters provide more fine-grained control over the algorithm and are ty
    Scales the effective number of neighbors (neighbor_scale × n_neighbors). Values > 1.0 create 
    denser graphs, values < 1.0 create sparser graphs focused on local structure.
 
-**n_epochs** : int, default=200
-   Number of optimization epochs for the node embedding. More epochs improve embedding quality 
-   but increase computation time.
+**n_epochs** : int, default=50
+   Number of optimization epochs for the node embedding. Longer runs cost
+   more and can change the granularity of the selected layer.
 
 **node_embedding_kwds** : dict, optional
-   Options for the node embedding layout. By default EVoC lays out the graph with the Adam
-   optimizer and a tanh-capped repulsion at strength 4 (``optimizer='adam'``,
-   ``gradient_cap='tanh'``, ``repulsion_strength=4.0``, ``adam_alpha=2.0``); keys given here
-   replace these one by one. Higher ``repulsion_strength`` separates clusters more and leaves
-   fewer points as noise. Other options include ``negative_selection_range`` (hard-negative
-   mining) and ``use_lookup_table``; see :func:`evoc.node_embedding.node_embedding`. The
-   Adam layout gives the same result with any number of threads.
+   Layout options for :func:`evoc.node_embedding.node_embedding`. When the
+   optimizer is omitted or None, a seeded fit uses momentum and an unseeded
+   fit uses the legacy Hogwild algorithm. Each optimizer keeps its own
+   defaults unless you override them explicitly.
 
-**persistence_weighting** : {'uniform', 'distance'}, default='uniform'
-   How the cluster layers are chosen from the cluster hierarchy. 'uniform' ranks candidate
-   layers by how long they persist over minimum cluster sizes, independent of the scale of
-   the node embedding; 'distance' (the earlier behaviour) also weights them by the distance
-   at which clusters split.
+**persistence_weighting** : {'distance', 'uniform'}, default='distance'
+   Distance weighting accounts for the embedding distance at which clusters
+   split. Uniform weighting uses only their lifetime over minimum cluster
+   sizes, so rescaling the embedding leaves the ranking unchanged.
 
-To reproduce results from EVoC versions before the Adam layout became the default, use
-``n_epochs=50``, ``node_embedding_kwds={"optimizer": None, "gradient_cap": "clip",
-"repulsion_strength": 1.0}`` and ``persistence_weighting="distance"``.
+**refinement_optimizer** : {'fit', 'sgd'}, default='fit'
+   By default, Adam fits refine new positions with Adam. Choose 'sgd' for
+   smaller gradient steps during short refinements. Both policies retain
+   the fitted repulsion and gradient cap. Full layout updates keep the
+   optimizer used during fitting.
+
+To try the longer Adam layout, use the quality preset. It combines 200
+epochs, tanh-capped repulsion at strength 4, an Adam learning rate multiplier
+of 2, uniform persistence weighting and SGD refinement. Compare the selected
+labels and fraction of noise on your own data. The preset can select a
+different level of detail.
+
+.. code-block:: python
+
+   from evoc import EVoC, layout_preset
+
+   baseline = EVoC(random_state=42, **layout_preset("legacy"))
+   candidate = EVoC(random_state=42, **layout_preset("quality"))
+
+Each call returns a fresh dictionary of arguments for ``EVoC`` or
+``evoc_clusters``. The legacy preset matches the defaults.
 
 **node_embedding_init** : {'label_prop', None}, default='label_prop'
    Initialization method for the node embedding. 'label_prop' uses label propagation for initialization, 
@@ -191,7 +205,7 @@ In such cases you will also likely want to fix a random seed to ensure reproduci
 .. code-block:: python
 
    clusterer = EVoC(
-       n_epochs=400,           # More epochs for better embedding  
+       n_epochs=150,           # More epochs for the layout
        random_state=42        # Fix the seed for reproducibility
    )
 
@@ -203,7 +217,7 @@ of ensuring reproducibility.
 
    clusterer = EVoC(
        n_neighbors=10,         # Balance between quality and speed
-       n_epochs=50,           # Fewer epochs for faster embedding  
+       n_epochs=30,           # Fewer epochs for faster embedding
        max_layers=3,          # Limit hierarchy depth
    )
 
