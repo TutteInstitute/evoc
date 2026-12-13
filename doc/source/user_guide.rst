@@ -132,9 +132,9 @@ To reproduce results from EVoC versions before the Adam layout became the defaul
    Whether to make the k-NN graph symmetric. Recommended for most use cases.
 
 **random_state** : int, optional
-   Random seed for reproducible results. When specified, enables deterministic mode for the
-   clustering step as well; the default node embedding is deterministic for a given seed
-   with any number of threads.
+   Set a seed to reproduce the graph and default node embedding. For a fixed
+   embedding, clustering always uses the same tie order and produces the same
+   tree across thread counts.
 
 **prediction_data** : bool, default=False
    Whether to keep the extra information needed to predict clusters for new data and to update the model 
@@ -205,8 +205,6 @@ In such cases you will also likely want to fix a random seed to ensure reproduci
    )
 
 For larger datasets, you may want to reduce the number of neighbors and epochs to get a faster result, at the cost of some cluster quality.
-In that case not setting a random seed can also help a little, as it allows the clustering step to skip some of the overhead 
-of ensuring reproducibility.
 
 .. code-block:: python
 

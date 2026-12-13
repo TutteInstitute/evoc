@@ -14,6 +14,7 @@ from sklearn.metrics import adjusted_rand_score, silhouette_score
 
 from evoc.clustering import (
     build_cluster_layers,
+    cluster_embedding,
     evoc_clusters,
     EVoC,
 )
@@ -28,6 +29,27 @@ import numba
 from evoc.numba_kdtree import build_kdtree
 from evoc.boruvka import parallel_boruvka
 from evoc.cluster_trees import mst_to_linkage_tree
+
+
+@pytest.mark.parametrize("approx_n_clusters", [None, 4])
+@pytest.mark.parametrize("mapped", [False, True])
+def test_readonly_embedding(tmp_path, mapped, approx_n_clusters):
+    data, _ = make_blobs(1024, n_features=4, centers=4, random_state=12)
+    data = np.ascontiguousarray(data, dtype=np.float32)
+    if mapped:
+        np.save(tmp_path / "embedding.npy", data)
+        readonly = np.load(tmp_path / "embedding.npy", mmap_mode="r")
+    else:
+        readonly = data.view()
+        readonly.flags.writeable = False
+
+    kwargs = dict(approx_n_clusters=approx_n_clusters, return_tree=True)
+    expected = cluster_embedding(data, **kwargs)
+    actual = cluster_embedding(readonly, **kwargs)
+    for index in (0, 1, 2, 4):  # labels, strengths, persistence and core distances
+        np.testing.assert_array_equal(actual[index], expected[index])
+    assert not readonly.flags.writeable
+    np.testing.assert_array_equal(readonly, data)
 
 
 @pytest.fixture
