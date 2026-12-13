@@ -185,6 +185,7 @@ def update_knn_graph(
     seed_new_edges=True,
     keep=None,
     inv_norms=None,
+    progressive_build="auto",
 ):
     """Update a k-NN graph (as returned by ``knn_graph``): remove samples and
     add new ones.
@@ -210,6 +211,10 @@ def update_knn_graph(
 
     inv_norms : array or None
         Inverse row norms of int8 data (current then new); computed if None.
+
+    progressive_build : {"auto", True, False}, default="auto"
+        Passed to ``knn_graph`` for the fresh build among new samples.
+        The warm-started update to the full graph always uses exact scores.
 
     Returns
     -------
@@ -285,7 +290,10 @@ def update_knn_graph(
         # Neighbours among the new points themselves, which the search of the
         # old points cannot provide
         new_new_inds, new_new_dists = knn_graph(
-            new_data, n_neighbors=n_neighbors, random_state=random_state
+            new_data,
+            n_neighbors=n_neighbors,
+            random_state=random_state,
+            progressive_build=progressive_build,
         )
         new_new_internal = output_to_internal(new_new_dists[:, 1:], input_dtype)
         _offer_edges(
