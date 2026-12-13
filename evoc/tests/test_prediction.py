@@ -325,3 +325,45 @@ def test_predict_embedding_refine_and_embed(held_out):
     assert labels.shape == (X_test.shape[0],)
     with pytest.raises(ValueError):
         model.predict(X_test, method="embedding", noise_threshold=0.5)
+
+
+@pytest.mark.parametrize(
+    "dtype_mode", [("float", "sq8"), ("float", "sq4"), ("int8", "sq4")]
+)
+def test_quantized_search_options(dtype_mode):
+    from sklearn.metrics import adjusted_rand_score
+
+    dtype, mode = dtype_mode
+    X, _ = _blob_data(dtype, n_test=300)
+    train, test = X[:N_SAMPLES], X[N_SAMPLES:]
+    exact = EVoC(random_state=7, prediction_data=True).fit(train)
+    options = {"search_quantization": mode, "candidate_width": 40}
+    quantized = EVoC(random_state=7, prediction_data=options).fit(train)
+    # The options only change the search, not the fit
+    for a, b in zip(exact.cluster_layers_, quantized.cluster_layers_):
+        np.testing.assert_array_equal(a, b)
+    assert quantized._get_search_index().quantization == mode
+    for method in ("vote", "embedding"):
+        a = exact.predict(test, method=method)
+        b = quantized.predict(test, method=method)
+        assert adjusted_rand_score(a, b) > 0.9
+    pickled = pickle.loads(pickle.dumps(quantized))
+    np.testing.assert_array_equal(pickled.predict(test), quantized.predict(test))
+    labels = quantized.update(test[:100], X_expired=train[:50])
+    assert labels.shape == (100,)
+    assert quantized._get_search_index().quantization == mode
+
+
+def test_search_option_validation():
+    X, _ = _blob_data("float", n_samples=300)
+    for options in (
+        {"search_quantization": "pq"},
+        {"candidate_width": 0},
+        {"candidate_width": 2.5},
+        {"search_epsilon": 0.1},
+    ):
+        with pytest.raises(ValueError):
+            EVoC(prediction_data=options).fit(X)
+    Xu, _ = _blob_data("uint8", n_samples=300)
+    with pytest.raises(ValueError, match="Bit-packed"):
+        EVoC(prediction_data={"search_quantization": "sq4"}).fit(Xu)

@@ -149,3 +149,17 @@ def test_apple_cpu_names():
     assert _apple_cpu_features("apple-m2") == (True, True)
     assert _apple_cpu_features("apple-m4") == (True, True)
     assert _apple_cpu_features("skylake-avx512") == (False, False)
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_dot_u4_extremes(mode):
+    # Both nibbles at 15 against the most negative and most positive weights
+    # (the NEON kernels add both nibbles into one accumulator)
+    _, _, _all_dot_u4, _all_dot4_u4 = RUNNERS[mode]
+    n_bytes = 4096
+    codes = aligned_padded_codes(np.full((4, n_bytes), 0xFF, dtype=np.uint8))
+    for value in (-128, 127):
+        weights = np.full((2, n_bytes), value, dtype=np.int8)
+        expected = np.full(4, 15 * value * 2 * n_bytes, dtype=np.int64)
+        np.testing.assert_array_equal(_all_dot_u4(codes, weights), expected)
+        np.testing.assert_array_equal(_all_dot4_u4(codes, weights), expected)

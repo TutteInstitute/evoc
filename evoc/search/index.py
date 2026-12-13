@@ -4,16 +4,26 @@ import numpy as np
 from sklearn.utils import check_random_state
 
 from ..int8_nndescent import int8_inverse_norms
-from ._pynnd_utils import FlatTree, make_heap, resort_tree_indices
+from ._pynnd_utils import FlatTree, resort_tree_indices
 from .cached_search import (
-    deheap_sort_parallel,
-    deheap_sort_serial,
     make_cached_search_function,
     make_search_struct,
+    padded_adjacency,
 )
 from .diversify import diversify
 from .hub_tree import make_hub_search_tree
 from .kernels import FLOAT32_EPS, prepare_data
+from .quantized_search import (
+    QUANTIZATION_BITS,
+    NO_ROTATION,
+    QUANTIZATION_MODES,
+    ROTATED_MODES,
+    choose_quantization,
+    encode_search_codes,
+    fit_search_quantizer,
+    make_quantized_search_function,
+    rotation_signs,
+)
 from .search_graph import build_search_graph, permute_graph, permute_rows
 
 INT32_MIN = np.iinfo(np.int32).min + 1
@@ -75,6 +85,30 @@ class SearchIndex:
         least ``PARALLEL_MIN_QUERIES`` queries in parallel (when numba has more
         than one thread) and smaller batches serially.
 
+    quantization : {"auto", None, "sq8", "sq4", "rsq8", "rsq4"}, default="auto"
+        Search over per-feature scalar-quantized codes of the (normalised)
+        data, 8 or 4 bits per feature, scored with integer dot products, and
+        rerank the best candidates with the exact distance (see
+        :mod:`evoc.search.quantized_search`). Returned distances are exact
+        either way. "rsq8" / "rsq4" code the rows after a randomized Hadamard
+        rotation (zero-padded to a power of two), which spreads the variance
+        of dominant features (PCA output, for instance) over all coordinates
+        at the cost of rotating each query. Float data supports every mode,
+        int8 data the 4-bit ones (8-bit codes would be no smaller than the
+        data); bit-packed data is always searched exactly. The codes take
+        ``n_features`` (8-bit) or ``n_features / 2`` (4-bit) bytes per sample
+        (padded to a power of two when rotated), rounded up to 64.
+
+        "auto" searches codes of float data with at least
+        ``AUTO_QUANTIZATION_MIN_FEATURES`` (128) features, and searches other
+        data exactly (None): there quantized search at the default
+        ``candidate_width`` measured more accurate (recall@10) than the exact
+        search at its default ``epsilon``, in similar or less time. It uses
+        SQ4 codes when their distances to each sampled point's k-NN graph
+        neighbours are accurate enough (see
+        :func:`~evoc.search.quantized_search.choose_quantization`; the error is
+        kept as ``sq4_relative_error``), and SQ8 codes otherwise.
+
     Attributes
     ----------
     order : array of shape (n_samples,)
@@ -97,8 +131,12 @@ class SearchIndex:
         max_depth=200,
         random_state=None,
         parallel_batch_queries=None,
+        quantization="auto",
     ):
         self.input_dtype = _input_kind(data.dtype)
+        self.quantization = _check_quantization(
+            quantization, self.input_dtype, data.shape[1]
+        )
         nn_inds = np.asarray(nn_inds)
         nn_dists = np.asarray(nn_dists)
         if data.ndim != 2 or nn_inds.shape[0] != data.shape[0]:
@@ -117,6 +155,7 @@ class SearchIndex:
         )
         tree_seed = int(random_state.randint(0, INT32_MAX))
         diversify_seed = np.int64(random_state.randint(0, INT32_MAX))
+        quantizer_seed = int(random_state.randint(0, INT32_MAX))
 
         data, inv_norms = prepare_data(data)
 
@@ -132,9 +171,29 @@ class SearchIndex:
         dists = np.ascontiguousarray(dists, dtype=np.float32)
         self.n_neighbors = rows.shape[1] + 1
 
+        # Quantizer (fitted in the original row order). Only the quantizer is
+        # kept (and pickled); the codes are encoded from it in _init_search.
+        self.sq4_relative_error = None
+        if self.quantization == "auto":
+            self.quantization, self._quantizer, self.sq4_relative_error = (
+                choose_quantization(data, inv_norms, rows, quantizer_seed)
+            )
+        elif self.quantization is not None:
+            signs = (
+                rotation_signs(self.n_features, quantizer_seed)
+                if self.quantization in ROTATED_MODES
+                else NO_ROTATION
+            )
+            self._quantizer = fit_search_quantizer(
+                data, inv_norms, QUANTIZATION_BITS[self.quantization],
+                quantizer_seed, signs,
+            )
+
         # Search tree (built from the undiversified graph, as pynndescent does)
         if self.input_dtype == np.int8:
-            tree_data = data.astype(np.float32) * inv_norms[:, None]
+            # Scale in place: one n x d float32 array rather than two
+            tree_data = data.astype(np.float32)
+            tree_data *= inv_norms[:, None]
         else:
             tree_data = data
         tree = make_hub_search_tree(
@@ -182,14 +241,29 @@ class SearchIndex:
 
     def _init_search(self):
         self._visited = np.zeros(self.n_samples // 8 + 1, dtype=np.uint8)
+        # The search reads the graph as fixed-width, cache-line aligned rows;
+        # the CSR form is what is pickled (alignment does not survive pickling)
+        self._adjacency = padded_adjacency(self._indptr, self._indices)
+        quantization = getattr(self, "quantization", None)
+        self._codes = None
+        if quantization is not None:
+            self._codes = encode_search_codes(
+                self._data, self._inv_norms, QUANTIZATION_BITS[quantization],
+                self._quantizer,
+            )
+        # Prefetch settings: None picks the defaults (attributes so that
+        # benchmarks can override them; older pickles do not have them)
         self._struct = make_search_struct(
             self._data,
             self._inv_norms,
-            self._indptr,
-            self._indices,
+            self._adjacency,
             self._tree,
             self.n_neighbors,
             self.min_distance,
+            self.order,
+            prefetch_lines=getattr(self, "_prefetch_lines", None),
+            adjacency_lines=getattr(self, "_adjacency_lines", None),
+            codes=self._codes,
         )
         self._searches = {}
         # Make sure everything is compiled (or loaded from cache) up front
@@ -200,15 +274,17 @@ class SearchIndex:
     def _get_search(self, parallel):
         if parallel not in self._searches:
             query_dtype = self._data.dtype
-            tree_query_dtype = (
-                np.uint8 if self.input_dtype == np.uint8 else np.float32
-            )
-            self._searches[parallel] = (
-                make_cached_search_function(
+            if self._codes is not None:
+                self._searches[parallel] = make_quantized_search_function(
+                    self._struct, self._codes.bits, query_dtype, parallel
+                )
+            else:
+                tree_query_dtype = (
+                    np.uint8 if self.input_dtype == np.uint8 else np.float32
+                )
+                self._searches[parallel] = make_cached_search_function(
                     self._struct, query_dtype, tree_query_dtype, parallel
-                ),
-                deheap_sort_parallel if parallel else deheap_sort_serial,
-            )
+                )
         return self._searches[parallel]
 
     def _original_rows(self, n):
@@ -248,7 +324,8 @@ class SearchIndex:
             X = np.ascontiguousarray(X)
             inv_norms = int8_inverse_norms(X)
             zero_rows = inv_norms == 0
-            tree_X = X.astype(np.float32) * inv_norms[:, None]
+            tree_X = X.astype(np.float32)
+            tree_X *= inv_norms[:, None]
             return X, tree_X, inv_norms, zero_rows
         X = np.array(X, dtype=np.float32, order="C", copy=True)
         norms = np.sqrt(np.einsum("ij,ij->i", X, X))
@@ -257,7 +334,10 @@ class SearchIndex:
         X /= norms[:, None]
         return X, X, empty, zero_rows
 
-    def query(self, X, k, epsilon=0.1, parallel=None):
+    def query(
+        self, X, k, epsilon=0.1, parallel=None, candidate_width=None,
+        rerank_width=None,
+    ):
         """Find the k nearest training samples to each query.
 
         Parameters
@@ -276,6 +356,17 @@ class SearchIndex:
         parallel : bool or None, default=None
             Search the queries in parallel; None follows
             ``parallel_batch_queries``.
+
+        candidate_width : int or None, default=None
+            Quantized indexes only: how many candidates the search over the
+            codes keeps (the main accuracy control of quantized search; it
+            costs more code distances and reranks). None uses ``2 * k``;
+            values below ``k`` are raised to ``k``.
+
+        rerank_width : int or None, default=None
+            Quantized indexes only: how many of the candidates (the best by
+            code distance) are reranked with the exact distance. None reranks
+            them all; values are clamped to ``[k, candidate_width]``.
 
         Returns
         -------
@@ -302,21 +393,35 @@ class SearchIndex:
                     queries.shape[0] >= PARALLEL_MIN_QUERIES
                     and numba.get_num_threads() > 1
                 )
-        search, deheap = self._get_search(bool(parallel))
-        result = make_heap(queries.shape[0], k)
-        search(
-            queries,
-            tree_queries,
-            inv_norms,
-            result,
-            np.int64(k),
-            np.float32(epsilon),
-            self._visited,
-            self._rng_state,
-        )
-        indices, distances = deheap(result[0], result[1])
-        found = indices >= 0
-        indices[found] = self.order[indices[found]]
+        search = self._get_search(bool(parallel))
+        if self._codes is not None:
+            if candidate_width is None:
+                candidate_width = 2 * k
+            candidate_width = min(max(int(candidate_width), k), self.n_samples)
+            if rerank_width is None:
+                rerank_width = candidate_width
+            rerank_width = min(max(int(rerank_width), k), candidate_width)
+            indices, distances = search(
+                queries,
+                tree_queries,
+                inv_norms,
+                np.int64(k),
+                np.int64(candidate_width),
+                np.int64(rerank_width),
+                np.float32(epsilon),
+                self._visited,
+                self._rng_state,
+            )
+        else:
+            indices, distances = search(
+                queries,
+                tree_queries,
+                inv_norms,
+                np.int64(k),
+                np.float32(epsilon),
+                self._visited,
+                self._rng_state,
+            )
         if zero_rows is not None and np.any(zero_rows):
             indices[zero_rows] = -1
             distances[zero_rows] = np.inf
@@ -324,13 +429,96 @@ class SearchIndex:
 
     def __getstate__(self):
         state = self.__dict__.copy()
-        for key in ("_struct", "_searches", "_visited"):
+        for key in ("_struct", "_searches", "_visited", "_adjacency", "_codes"):
             state.pop(key, None)
         return state
 
     def __setstate__(self, state):
         self.__dict__.update(state)
         self._init_search()
+
+
+# Search options an EVoC model takes through ``prediction_data`` (a dict)
+SEARCH_OPTIONS = ("search_quantization", "candidate_width")
+DEFAULT_SEARCH_QUANTIZATION = "auto"
+
+
+def search_options(prediction_data, data_dtype=None):
+    """``(quantization, candidate_width)`` for an EVoC model's search index.
+
+    ``prediction_data`` is the model's ``prediction_data`` parameter: a bool
+    (default options) or a dict with any of ``SEARCH_OPTIONS``:
+    ``search_quantization`` ("auto", None, "sq8", "sq4", "rsq8" or "rsq4"; see
+    :class:`SearchIndex`)
+    and ``candidate_width`` (None or a positive int; see
+    :meth:`SearchIndex.query`). With ``data_dtype`` the quantization is also
+    checked against the kind of data.
+    """
+    if not isinstance(prediction_data, dict):
+        return DEFAULT_SEARCH_QUANTIZATION, None
+    unknown = sorted(set(prediction_data) - set(SEARCH_OPTIONS))
+    if unknown:
+        raise ValueError(
+            f"Unknown prediction_data options {unknown}; supported options are "
+            f"{', '.join(SEARCH_OPTIONS)}"
+        )
+    quantization = prediction_data.get(
+        "search_quantization", DEFAULT_SEARCH_QUANTIZATION
+    )
+    if quantization is not None and quantization not in QUANTIZATION_MODES + ("auto",):
+        raise ValueError(
+            "search_quantization should be None, 'auto', 'sq8', 'sq4', 'rsq8' or 'rsq4', not "
+            f"{quantization!r}"
+        )
+    candidate_width = prediction_data.get("candidate_width", None)
+    if candidate_width is not None:
+        if (
+            isinstance(candidate_width, bool)
+            or not isinstance(candidate_width, (int, np.integer))
+            or candidate_width < 1
+        ):
+            raise ValueError(
+                f"candidate_width should be None or a positive int, not "
+                f"{candidate_width!r}"
+            )
+        candidate_width = int(candidate_width)
+    if data_dtype is not None and quantization != "auto":
+        _check_quantization(quantization, _input_kind(data_dtype), None)
+    return quantization, candidate_width
+
+
+# quantization="auto" searches codes of float data with at least this many
+# features (quantized search measured faster than exact search at equal
+# recall@10 from 128 features up, on sets of 50k-337k rows) and searches
+# exactly otherwise; which codes is decided from the data (choose_quantization)
+AUTO_QUANTIZATION_MIN_FEATURES = 128
+
+
+def _check_quantization(quantization, input_dtype, n_features):
+    """The quantization mode to use (None, "sq8" or "sq4"), or "auto" when
+    the data decides between SQ4 and SQ8 (float data with at least
+    ``AUTO_QUANTIZATION_MIN_FEATURES`` features; others search exactly)."""
+    if quantization is None:
+        return None
+    if quantization == "auto":
+        if input_dtype == np.float32 and n_features >= AUTO_QUANTIZATION_MIN_FEATURES:
+            return "auto"
+        return None
+    if quantization not in QUANTIZATION_MODES:
+        raise ValueError(
+            "quantization should be None, 'auto', 'sq8', 'sq4', 'rsq8' or 'rsq4', not "
+            f"{quantization!r}"
+        )
+    if input_dtype == np.uint8:
+        raise ValueError(
+            "Bit-packed uint8 data has no quantized search; use quantization=None"
+        )
+    if input_dtype == np.int8 and QUANTIZATION_BITS[quantization] == 8:
+        raise ValueError(
+            "8-bit codes of int8 data would be no smaller than the data; use "
+            "quantization='sq4', 'rsq4' or None"
+        )
+    return quantization
 
 
 def prepare_search(data, nn_inds, nn_dists, **kwargs):

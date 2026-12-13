@@ -246,3 +246,286 @@ def test_epsilon_zero_finds_k_neighbours(fitted):
         inds, dists = index.query(test[:50], k, epsilon=0.0, parallel=parallel)
         assert np.all(inds >= 0)
         assert np.all(np.isfinite(dists))
+
+
+def test_seed_heap_matches_heapq():
+    # The array frontier heap must pop in exactly heapq's (distance, index)
+    # order, ties included, or the search path would change.
+    import heapq
+
+    import numba
+
+    from evoc.search.cached_search import _grow_seeds, _seed_pop, _seed_push
+
+    @numba.njit
+    def run(ds, ids, pops):
+        seed_d = np.empty(4, dtype=np.float32)
+        seed_i = np.empty(4, dtype=np.int32)
+        n = 0
+        out_d = np.empty(pops.shape[0], dtype=np.float32)
+        out_i = np.empty(pops.shape[0], dtype=np.int32)
+        n_out = 0
+        for t in range(ds.shape[0]):
+            if n == seed_d.shape[0]:
+                seed_d, seed_i = _grow_seeds(seed_d, seed_i, n, n + 1)
+            n = _seed_push(seed_d, seed_i, n, ds[t], ids[t])
+            for _ in range(pops[t]):
+                if n > 0:
+                    out_d[n_out] = seed_d[0]
+                    out_i[n_out] = seed_i[0]
+                    n_out += 1
+                    n = _seed_pop(seed_d, seed_i, n)
+        while n > 0:
+            out_d[n_out] = seed_d[0]
+            out_i[n_out] = seed_i[0]
+            n_out += 1
+            n = _seed_pop(seed_d, seed_i, n)
+        return out_d[:n_out], out_i[:n_out]
+
+    rng = np.random.default_rng(0)
+    n = 3000
+    ds = rng.integers(0, 50, n).astype(np.float32)  # many ties
+    ids = rng.integers(0, 500, n).astype(np.int32)
+    pops = rng.integers(0, 2, n).astype(np.int64)
+    got_d, got_i = run(ds, ids, np.minimum(pops, 1))
+    heap = []
+    expected = []
+    for t in range(n):
+        heapq.heappush(heap, (ds[t], ids[t]))
+        for _ in range(min(pops[t], 1)):
+            if heap:
+                expected.append(heapq.heappop(heap))
+    while heap:
+        expected.append(heapq.heappop(heap))
+    assert np.array_equal(got_d, np.array([e[0] for e in expected], np.float32))
+    assert np.array_equal(got_i, np.array([e[1] for e in expected], np.int32))
+
+
+def test_aligned_adjacency_survives_pickling(fitted):
+    from evoc.integer_dot import CACHE_LINE_BYTES
+
+    _, _, _, _, _, index = fitted
+    restored = pickle.loads(pickle.dumps(index))
+    assert "_adjacency" not in index.__getstate__()
+    for ix in (index, restored):
+        adjacency = ix._adjacency
+        assert adjacency.dtype == np.int32
+        assert adjacency.ctypes.data % CACHE_LINE_BYTES == 0
+        assert (adjacency.shape[1] * 4) % CACHE_LINE_BYTES == 0
+        degrees = np.diff(ix._indptr)
+        assert adjacency.shape[1] >= degrees.max()
+        for v in range(0, ix.n_samples, 97):
+            row = adjacency[v]
+            np.testing.assert_array_equal(
+                row[: degrees[v]], ix._indices[ix._indptr[v] : ix._indptr[v + 1]]
+            )
+            assert np.all(row[degrees[v]:] == -1)
+    np.testing.assert_array_equal(index._adjacency, restored._adjacency)
+
+
+# ------------------------------------------------------------ quantized search
+QUANTIZED_CASES = [
+    ("float", "sq8"), ("float", "sq4"), ("int8", "sq4"), ("float", "rsq4"), ("int8", "rsq4"),
+]
+
+
+@pytest.fixture(scope="module", params=QUANTIZED_CASES, ids=lambda c: "-".join(c))
+def quantized(request):
+    dtype, mode = request.param
+    X = _as_dtype(_blobs(), dtype)
+    train, test = X[:N_TRAIN], X[N_TRAIN:]
+    nn_inds, nn_dists = knn_graph(train, n_neighbors=K, random_state=42)
+    index = SearchIndex(train, nn_inds, nn_dists, random_state=42, quantization=mode)
+    return dtype, mode, train, test, nn_inds, nn_dists, index
+
+
+def test_quantized_distances_are_exact(quantized):
+    # Candidates are reranked with the exact distance, so returned distances
+    # are exact distances (output units) of the returned ids (up to the
+    # rounding of scoring four rows at once, as in the exact search)
+    _, _, train, test, _, _, index = quantized
+    inds, dists = index.query(test[:200], 10)
+    assert np.all(inds >= 0)
+    assert np.all(np.diff(dists, axis=1) >= 0)
+    data, inv = prepare_data(train)
+    qdata, qinv = prepare_data(test[:200])
+    expected = query_distances(qdata, qinv, data, inv, inds)
+    np.testing.assert_allclose(dists, expected, rtol=1e-6, atol=1e-6)
+
+
+@pytest.mark.parametrize("parallel", [False, True])
+def test_quantized_recall_at_default_width(quantized, parallel):
+    dtype, mode, train, test, _, _, index = quantized
+    inds, dists = index.query(test, 10, parallel=parallel)
+    true_inds, true_dists = _brute_force(train, test, 10)
+    recall = np.mean(dists <= true_dists[:, -1:] + 1e-6)
+    # 4-bit codes of these 48-feature blobs are coarse; on 784-feature MNIST
+    # the default width reaches 0.97 (sq4) and 0.98 (sq8)
+    assert recall >= (0.9 if mode == "sq8" else 0.8)
+    # A wider candidate list does not lose recall
+    wide, wide_dists = index.query(test, 10, candidate_width=60, parallel=parallel)
+    assert np.mean(wide_dists <= true_dists[:, -1:] + 1e-6) >= recall - 0.005
+
+
+def test_quantized_is_deterministic(quantized):
+    _, _, train, test, nn_inds, nn_dists, index = quantized
+    for parallel in (False, True):
+        a = index.query(test, 10, parallel=parallel)
+        b = index.query(test, 10, parallel=parallel)
+        np.testing.assert_array_equal(a[0], b[0])
+        np.testing.assert_array_equal(a[1], b[1])
+    # The same seed builds the same index
+    again = SearchIndex(
+        train, nn_inds, nn_dists, random_state=42, quantization=index.quantization
+    )
+    c = again.query(test, 10, parallel=False)
+    d = index.query(test, 10, parallel=False)
+    np.testing.assert_array_equal(c[0], d[0])
+    # Parallel searches each query with its own rng state; the queries that
+    # need no random initialisation agree with the serial search
+    p = index.query(test, 10, parallel=True)
+    assert np.mean(np.all(p[0] == d[0], axis=1)) > 0.95
+
+
+def test_quantized_pickle_round_trip(quantized):
+    _, _, _, test, _, _, index = quantized
+    state = index.__getstate__()
+    assert "_codes" not in state and "_quantizer" in state
+    restored = pickle.loads(pickle.dumps(index))
+    np.testing.assert_array_equal(restored._codes.codes, index._codes.codes)
+    np.testing.assert_array_equal(restored._codes.means, index._codes.means)
+    for parallel in (False, True):
+        a = index.query(test, 10, candidate_width=25, parallel=parallel)
+        b = restored.query(test, 10, candidate_width=25, parallel=parallel)
+        np.testing.assert_array_equal(a[0], b[0])
+        np.testing.assert_array_equal(a[1], b[1])
+
+
+def test_quantized_widths_and_epsilon_zero(quantized):
+    _, _, train, test, _, _, index = quantized
+    # rerank_width below candidate_width reranks only the best candidates
+    full = index.query(test[:100], 10, candidate_width=40)
+    same = index.query(test[:100], 10, candidate_width=40, rerank_width=40)
+    np.testing.assert_array_equal(full[0], same[0])
+    part = index.query(test[:100], 10, candidate_width=40, rerank_width=15)
+    assert np.all(part[0] >= 0)
+    assert np.all(part[1][:, 0] >= full[1][:, 0])
+    assert np.mean(part[1] <= full[1][:, -1:] + 1e-6) > 0.7
+    # Widths below k are raised to k
+    small = index.query(test[:100], 10, candidate_width=3, rerank_width=1)
+    assert np.all(small[0] >= 0)
+    # epsilon=0 still finds k neighbours beyond the leaf and graph degree
+    for parallel in (False, True):
+        inds, dists = index.query(test[:50], 60, epsilon=0.0, parallel=parallel)
+        assert np.all(inds >= 0)
+        assert np.all(np.isfinite(dists))
+
+
+def test_quantized_zero_queries():
+    X = _as_dtype(_blobs(1), "float")
+    train, test = X[:N_TRAIN], X[N_TRAIN:].copy()
+    nn_inds, nn_dists = knn_graph(train, n_neighbors=K, random_state=0)
+    index = SearchIndex(train, nn_inds, nn_dists, random_state=0, quantization="sq4")
+    test[3] = 0.0
+    inds, dists = index.query(test, 5)
+    assert np.all(inds[3] == -1)
+    assert np.all(np.isinf(dists[3]))
+    assert np.all(inds[4] >= 0)
+
+
+def test_quantization_validation():
+    X = _blobs()[:N_TRAIN]
+    for dtype, mode in [
+        ("uint8", "sq4"), ("uint8", "sq8"), ("uint8", "rsq4"), ("int8", "sq8"),
+        ("int8", "rsq8"), ("float", "pq"),
+    ]:
+        data = _as_dtype(X, dtype)
+        nn_inds, nn_dists = knn_graph(data[:500], n_neighbors=K, random_state=0)
+        with pytest.raises(ValueError):
+            SearchIndex(data[:500], nn_inds, nn_dists, quantization=mode)
+
+
+def test_auto_quantization_resolves_by_dtype_and_width():
+    from evoc.search.index import AUTO_QUANTIZATION_MIN_FEATURES, _check_quantization
+
+    wide = AUTO_QUANTIZATION_MIN_FEATURES
+    assert _check_quantization("auto", np.float32, wide) == "auto"
+    assert _check_quantization("auto", np.float32, wide - 1) is None
+    assert _check_quantization("auto", np.int8, wide) is None
+    assert _check_quantization("auto", np.uint8, wide) is None
+    X = _as_dtype(_blobs(), "float")[:N_TRAIN]
+    nn_inds, nn_dists = knn_graph(X, n_neighbors=K, random_state=0)
+    index = SearchIndex(X, nn_inds, nn_dists, quantization="auto")
+    assert index.quantization is None and index.sq4_relative_error is None
+
+
+@pytest.fixture(scope="module")
+def wide_blobs():
+    X, _ = make_blobs(
+        n_samples=2500, n_features=160, centers=12, cluster_std=3.0, random_state=0
+    )
+    X = X.astype(np.float32)
+    nn_inds, nn_dists = knn_graph(X, n_neighbors=K, random_state=0)
+    return X, nn_inds, nn_dists
+
+
+def test_auto_quantization_chooses_codes_by_sq4_error(wide_blobs, monkeypatch):
+    import evoc.search.quantized_search as qs
+    from evoc.search.kernels import prepare_data
+
+    X, nn_inds, nn_dists = wide_blobs
+    # Isotropic Gaussian blobs: neighbours are nearly equidistant, so 4-bit
+    # code errors are large next to their spread and auto picks SQ8
+    index = SearchIndex(X, nn_inds, nn_dists, random_state=0)
+    assert index.quantization == "sq8"
+    assert index.sq4_relative_error > qs.SQ4_MAX_RELATIVE_ERROR
+    again = SearchIndex(X, nn_inds, nn_dists, random_state=0)
+    assert again.sq4_relative_error == index.sq4_relative_error
+    # The same measure is much smaller for 8-bit codes
+    data, inv = prepare_data(X)
+    rows = np.ascontiguousarray(nn_inds[:, 1:])
+    q8 = qs.fit_search_quantizer(data, inv, 8, 0)
+    assert qs.code_relative_error(data, inv, rows, 8, q8) < index.sq4_relative_error / 4
+    # Below the threshold auto picks SQ4 (and searches it)
+    monkeypatch.setattr(qs, "SQ4_MAX_RELATIVE_ERROR", 10.0)
+    index = SearchIndex(X, nn_inds, nn_dists, random_state=0)
+    assert index.quantization == "sq4"
+    inds, dists = index.query(X[:50], 10)
+    assert np.all(inds[:, 0] == np.arange(50))
+
+
+def test_rotation_keeps_dot_products():
+    from evoc.search.quantized_search import _rotate_rows, rotation_signs
+
+    rng = np.random.default_rng(0)
+    for dim in (5, 64, 100):
+        rows = rng.normal(size=(30, dim)).astype(np.float32)
+        signs = rotation_signs(dim, 3)
+        assert signs.shape[0] == 1 << int(np.ceil(np.log2(dim)))
+        assert set(np.unique(signs)) <= {-1.0, 1.0}
+        rotated = _rotate_rows(rows, signs)
+        np.testing.assert_allclose(rotated @ rotated.T, rows @ rows.T, rtol=1e-4, atol=1e-4)
+        np.testing.assert_array_equal(signs, rotation_signs(dim, 3))
+
+
+def test_rotation_lowers_sq4_error_on_skewed_features(wide_blobs):
+    import evoc.search.quantized_search as qs
+    from evoc.search.kernels import prepare_data
+
+    X, _, _ = wide_blobs
+    # A few features with most of the variance: rotation lowers the SQ4 error
+    skewed = X * (0.9 ** np.arange(X.shape[1]))[None, :].astype(np.float32)
+    nn_inds, nn_dists = knn_graph(skewed, n_neighbors=K, random_state=0)
+    data, inv = prepare_data(skewed)
+    rows = np.ascontiguousarray(nn_inds[:, 1:])
+    plain = qs.code_relative_error(data, inv, rows, 4, qs.fit_search_quantizer(data, inv, 4, 0))
+    signs = qs.rotation_signs(data.shape[1], 0)
+    rotated = qs.code_relative_error(
+        data, inv, rows, 4, qs.fit_search_quantizer(data, inv, 4, 0, signs)
+    )
+    assert rotated < 0.75 * plain
+    index = SearchIndex(skewed, nn_inds, nn_dists, random_state=0, quantization="rsq4")
+    assert index._codes.signs.shape[0] == 256
+    assert index._codes.codes.shape[1] == 128
+    inds, _ = index.query(skewed[:50], 10)
+    assert np.mean(inds[:, 0] == np.arange(50)) > 0.95
